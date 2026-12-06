@@ -8,12 +8,17 @@ on:
       - "ss14_entities.py"
       - "ss14_msg_state.py"
       - "ss14_netserializer.py"
+      - "ss14_client.py"
       - "pyproject.toml"
       - "tests/**"
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: fobos-netserializer-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   generate:
@@ -78,10 +83,22 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/fobos/netserializer-map.json
-          if git diff --cached --quiet; then
-            echo "Manifest is unchanged"
-          else
+          cp data/fobos/netserializer-map.json /tmp/netserializer-map.json
+          for attempt in 1 2 3; do
+            git fetch origin "${TARGET_BRANCH}"
+            git reset --hard FETCH_HEAD
+            mkdir -p data/fobos
+            cp /tmp/netserializer-map.json data/fobos/netserializer-map.json
+            git add data/fobos/netserializer-map.json
+            if git diff --cached --quiet; then
+              echo "Manifest is unchanged"
+              exit 0
+            fi
             git commit -m "Add Fobos NetSerializer type map"
-            git push origin "HEAD:${TARGET_BRANCH}"
-          fi
+            if git push origin "HEAD:${TARGET_BRANCH}"; then
+              exit 0
+            fi
+            echo "Branch moved during push; retrying from its latest head (attempt ${attempt})"
+          done
+          echo "Could not push generated manifest after three attempts"
+          exit 1
