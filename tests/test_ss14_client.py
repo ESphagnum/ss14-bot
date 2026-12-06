@@ -1,0 +1,146 @@
+import asyncio
+import struct
+import uuid
+
+import pytest
+
+from ss14_client import (
+    PlayerEntry,
+    PlayerList,
+    SS14HeadlessClient,
+    decode_player_list,
+    encode_console_command,
+)
+from ss14_login import AuthCredentials
+from ss14_robust import RobustStringTable
+from ss14_wire import BitWriter, WireError
+
+
+def make_player_list(entries):
+    body = bytearray(struct.pack("<i", len(entries)))
+    for user_id, name, status in entries:
+        body.extend(user_id.bytes_le)
+        writer = BitWriter()
+        writer.write_string(name)
+        body.extend(writer.finish())
+        body.append(status)
+    return bytes(body)
+
+
+def test_decode_player_list():
+    alice = uuid.UUID("12345678-1234-5678-90ab-cdef12345678")
+    body = make_player_list([(alice, "Alice", 2)])
+    assert decode_player_list(body) == PlayerList((PlayerEntry(alice, "Alice", 2),))
+
+
+def test_decode_player_list_rejects_bad_count_and_trailing_data():
+    with pytest.raises(WireError):
+        decode_player_list(struct.pack("<i", -1))
+    with pytest.raises(WireError):
+        decode_player_list(struct.pack("<i", 0) + b"x")
+
+
+def test_encode_console_command_matches_lidgren_string():
+    assert encode_console_command("/say hello") == b"\x09say hello"
+    with pytest.raises(ValueError):
+        encode_console_command(" / ")
+
+
+class FakeSession:
+    def __init__(self):
+        self.unordered = []
+        self.ordered = []
+
+    async def send_reliable_unordered(self, payload):
+        self.unordered.append(bytes(payload))
+        return len(self.unordered) - 1
+
+    async def send_reliable_ordered(self, payload):
+        self.ordered.append(bytes(payload))
+        return len(self.ordered) - 1
+
+
+class FakeBootstrap:
+    def __init__(self):
+        self.string_table = RobustStringTable()
+        self.string_table.update([
+            (1, "MsgPlayerListReq"),
+            (2, "MsgConCmd"),
+        ])
+
+
+@pytest.mark.asyncio
+async def test_headless_client_sends_player_list_and_console_command():
+    bot = SS14HeadlessClient(AuthCredentials(token="token", user_id="00000000-0000-0000-0000-000000000001"))
+    session = FakeSession()
+    bot.session = session
+    bot.bootstrap = FakeBootstrap()
+    bot.connected = True
+
+    await bot.request_player_list()
+    await bot.send_console_command("/status")
+
+    assert session.unordered[0] == b"\x01"  # MsgPlayerListReq, empty body
+    assert session.unordered[1] == b"\x02\x06status"  # MsgConCmd + Lidgren string
+
+
+class FakeReceivingBootstrap(FakeBootstrap):
+    def __init__(self):
+        super().__init__()
+        import asyncio
+        self.messages = asyncio.Queue()
+
+    async def receive_net_message(self, session, timeout=None):
+        if timeout is None:
+            return await self.messages.get()
+        return await asyncio.wait_for(self.messages.get(), timeout)
+
+    async def close(self):
+        return None
+
+
+@pytest.mark.asyncio
+async def test_headless_client_event_pump_emits_player_list_without_manual_polling():
+    from ss14_robust import NetMessage
+
+    bot = SS14HeadlessClient(AuthCredentials(token="token", user_id="u"))
+    bot.session = object()
+    bot.bootstrap = FakeReceivingBootstrap()
+    bot.connected = True
+
+    import asyncio
+    received_event = asyncio.get_running_loop().create_future()
+    bot.on("player_list", lambda **data: received_event.set_result(data["players"]))
+
+    player_id = uuid.UUID("12345678-1234-5678-90ab-cdef12345678")
+    body = make_player_list([(player_id, "Eve", 1)])
+    await bot.bootstrap.messages.put(NetMessage(34, 3, "MsgPlayerList", body))
+    bot._receive_task = asyncio.create_task(bot._receive_loop())
+
+    players_from_event = await asyncio.wait_for(received_event, 1)
+    players_from_queue = await bot.receive(timeout=1)
+    assert players_from_event == (PlayerEntry(player_id, "Eve", 1),)
+    assert players_from_queue == PlayerList((PlayerEntry(player_id, "Eve", 1),))
+
+    bot._receive_task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await bot._receive_task
+    bot._receive_task = None
+    bot.connected = False
+
+
+@pytest.mark.asyncio
+async def test_get_player_list_requests_and_returns_decoded_response():
+    bot = SS14HeadlessClient(AuthCredentials(token="token", user_id="u"))
+    session = FakeSession()
+    bot.session = session
+    bot.bootstrap = FakeBootstrap()
+    bot.connected = True
+
+    player_id = uuid.UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+    expected = PlayerList((PlayerEntry(player_id, "BotUser", 0),))
+    await bot._receive_queue.put(expected)
+
+    result = await bot.get_player_list(timeout=1)
+    assert result == expected
+    assert session.unordered == [b"\x01"]
