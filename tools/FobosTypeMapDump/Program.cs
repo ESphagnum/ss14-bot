@@ -163,6 +163,8 @@ var schemas = typeMap
             : type.IsGenericType ? type.GetGenericArguments().FirstOrDefault() : null;
 
         var enumUnderlying = type.IsEnum ? Enum.GetUnderlyingType(type) : null;
+        var subtypes = ((ITypeSerializer) typeSerializer).GetSubtypes(type)
+            .Select(t => t.AssemblyQualifiedName ?? t.FullName ?? t.Name).ToArray();
         return new TypeSchema
         {
             Id = id,
@@ -177,6 +179,7 @@ var schemas = typeMap
             IsSealed = type.IsSealed,
             ElementType = elementType?.AssemblyQualifiedName,
             ElementFullName = elementType?.FullName,
+            Subtypes = subtypes,
             EnumUnderlyingType = enumUnderlying?.AssemblyQualifiedName,
             Fields = fields,
             DeltaFields = deltaFields
@@ -305,6 +308,7 @@ sealed class TypeSchema
     public bool IsSealed { get; set; }
     public string? ElementType { get; set; }
     public string? ElementFullName { get; set; }
+    public string[] Subtypes { get; set; } = [];
     public string? EnumUnderlyingType { get; set; }
     public object[] Fields { get; set; } = [];
     public object[] DeltaFields { get; set; } = [];
