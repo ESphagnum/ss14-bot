@@ -143,11 +143,24 @@ so an unknown component type cannot safely be skipped.
 - Type-map generator: compiled and executed against the pinned server assemblies.
 - Pinned `Content.Server` build and manifest generation: succeeded in GitHub
   Actions; the artifact contains the full 4,527-entry map.
-- Python decoder: synthetic GameState fixture tests pass. A second CI check
-  now loads the generated manifest and exercises a payload using its actual
-  GameState/EntityState IDs.
-- Live F1 verification is still pending: compare the manifest hash above with
-  the `Serializer Types Hash` printed by the running F1 server.
+- Python decoder: 83 tests pass in CI. The generated-manifest fixture also
+  decodes a payload using the actual `GameState` and `EntityState` IDs.
+- Advertised F1 source parity: the public server-monitor snapshot used for
+  [parity run #2](https://github.com/ESphagnum/ss14-bot/actions/runs/47692458831)
+  advertised content commit
+  `3d26a38abfc14a89caab00439c42f41cd84e9359`. CI built that exact revision
+  with RobustToolbox gitlink
+  `26575cdb37178f55f33ac40e277770e3c0e9784b` and compared its generated
+  manifest to the checked-in manifest from content commit
+  `6bc1d4c1476ff80aea62ad6a4e483c87de2896a4`. Both have 3,466 root
+  NetSerializable types and the identical serializer hash:
+  `362DCA851B491CEE585DCE813CAB45858A158DCFA22368B760AA28366847F00A`.
+  This confirms source-level serializer parity for these two content
+  revisions when built against the same engine gitlink.
+- Live runtime verification is still pending: compare the generated hash above
+  with the `Serializer Types Hash` printed by the actual running F1 process.
+  The public source-parity result does not prove which commit the live process
+  has currently loaded.
 - Captured live `MsgState` packet and end-to-end component-state cross-check:
   not yet available.
 
