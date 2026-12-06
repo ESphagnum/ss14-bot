@@ -527,10 +527,16 @@ def _as_uint(value: Any, label: str, maximum: int) -> int:
     return value
 
 
+def _as_int32(value: Any, label: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not -(1 << 31) <= value < (1 << 31):
+        raise NetSerializerError(f"{label} is outside signed int32 range")
+    return value
+
+
 def _net_entity(value: Any) -> NetEntity:
     if isinstance(value, Mapping):
         value = value.get("Id")
-    return NetEntity(_as_uint(value, "NetEntity.Id", 0x7FFFFFFF))
+    return NetEntity(_as_int32(value, "NetEntity.Id"))
 
 
 def _tick(value: Any) -> int:
