@@ -115,6 +115,14 @@ The mapped-string dictionary is a separate runtime handshake. Its entries are
 needed to decode mapped `string` values, but they do not supply NetSerializer
 type IDs.
 
+The pinned build produced **3,466 root NetSerializable types** and **4,527
+entries in the traversed type map**. Its serializer type hash is
+`362DCA851B491CEE585DCE813CAB45858A158DCFA22368B760AA28366847F00A`.
+The generated IDs include `GameState = 153`, `EntityState = 159`,
+`SessionState = 151`, `ComponentChange = 164`, `NetEntity = 28`, and
+`GameTick = 70`. These IDs are meaningful only with this exact type hash and
+assembly set.
+
 `tools/FobosTypeMapDump` instantiates the pinned NetSerializer package,
 recreates the server ReflectionManager discovery and root ordering from the
 built Fobos assemblies, then writes both the ID table and field/custom
@@ -132,12 +140,16 @@ so an unknown component type cannot safely be skipped.
 
 - Source pins and serializer implementation: inspected at the exact public
   gitlink.
-- Type-map generator and build workflow: added to this PR.
-- Generated type map: produced by the pinned-source GitHub Actions build; the
-  resulting `serializerSha256` still needs comparison with the live f1 server
-  startup hash before calling the profile deployment-verified.
-- Captured live `MsgState` fixture and end-to-end entity/component
-  cross-check: not yet available.
+- Type-map generator: compiled and executed against the pinned server assemblies.
+- Pinned `Content.Server` build and manifest generation: succeeded in GitHub
+  Actions; the artifact contains the full 4,527-entry map.
+- Python decoder: synthetic GameState fixture tests pass. A second CI check
+  now loads the generated manifest and exercises a payload using its actual
+  GameState/EntityState IDs.
+- Live F1 verification is still pending: compare the manifest hash above with
+  the `Serializer Types Hash` printed by the running F1 server.
+- Captured live `MsgState` packet and end-to-end component-state cross-check:
+  not yet available.
 
 
 ## Client integration
