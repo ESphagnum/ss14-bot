@@ -157,6 +157,13 @@ so an unknown component type cannot safely be skipped.
   `362DCA851B491CEE585DCE813CAB45858A158DCFA22368B760AA28366847F00A`.
   This confirms source-level serializer parity for these two content
   revisions when built against the same engine gitlink.
+- Newer advertised F1 snapshot: the server monitor now also reports build
+  `0d86b9de0b280d473a5abdf85bedb4cf7d9e845f` (short SHA `0d86b9de0b28`).
+  GitHub confirms this commit uses the same RobustToolbox gitlink
+  `26575cdb37178f55f33ac40e277770e3c0e9784b`. The parity workflow has been
+  advanced to build this newer revision; its hash comparison is pending, so
+  the earlier successful parity result must not be generalized to this newer
+  content commit until that run passes.
 - Live runtime verification is still pending: compare the generated hash above
   with the `Serializer Types Hash` printed by the actual running F1 process.
   The public source-parity result does not prove which commit the live process
