@@ -75,6 +75,7 @@ class SessionState:
     name: str
     status: int
     controlled_entity: NetEntity | int | None = None
+    ping: int = 0
 
     def __post_init__(self):
         try:
@@ -98,6 +99,7 @@ class GameState:
     entity_states: tuple[EntityState, ...] = ()
     player_states: tuple[Any, ...] = ()
     entity_deletions: tuple[NetEntity | int, ...] = ()
+    force_send_reliably: bool = False
 
     def __post_init__(self):
         _tick(self.from_sequence, "from_sequence")
