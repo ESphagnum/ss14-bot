@@ -218,6 +218,7 @@ Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
 var json = JsonSerializer.Serialize(manifest, new JsonSerializerOptions
 {
     WriteIndented = true,
+    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
 });
 File.WriteAllText(outputPath, json);
