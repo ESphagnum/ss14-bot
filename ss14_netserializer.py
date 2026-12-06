@@ -423,7 +423,7 @@ class _Reader:
         if code is None:
             raise NetSerializerError(f"Unknown float serializer type {full_name!r}")
         value = struct.unpack("<" + code, self._read(struct.calcsize("<" + code)))[0]
-        if safe and not math.isfinite(value):
+        if safe and math.isnan(value):
             return 0.0
         return value
 
