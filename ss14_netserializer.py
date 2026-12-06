@@ -55,10 +55,21 @@ class NetSerializerManifest:
         else:
             data = json.loads(Path(source).read_text(encoding="utf-8"))
 
-        if data.get("format") != "ss14-netserializer-type-map-v1":
+        def pick(obj: Mapping[str, Any], camel: str, pascal: str) -> Any:
+            return obj[camel] if camel in obj else obj.get(pascal)
+
+        format_name = pick(data, "format", "Format")
+        if format_name != "ss14-netserializer-type-map-v1":
             raise NetSerializerError("Unsupported NetSerializer manifest format")
 
-        target = data.get("target") or {}
+        raw_target = pick(data, "target", "Target") or {}
+        if not isinstance(raw_target, Mapping):
+            raise NetSerializerError("Invalid NetSerializer target metadata")
+        target = {
+            "contentCommit": pick(raw_target, "contentCommit", "ContentCommit"),
+            "robustToolboxCommit": pick(raw_target, "robustToolboxCommit", "RobustToolboxCommit"),
+            "netSerializerVersion": pick(raw_target, "netSerializerVersion", "NetSerializerVersion"),
+        }
         if require_fobos_pin:
             checks = {
                 "content commit": (target.get("contentCommit"), FOBOS_CONTENT_COMMIT),
@@ -71,15 +82,36 @@ class NetSerializerManifest:
                         f"Manifest {label} mismatch: expected {expected}, got {actual!r}"
                     )
 
-        schemas = data.get("types")
-        if not isinstance(schemas, list) or not schemas:
+        raw_schemas = pick(data, "types", "Types")
+        if not isinstance(raw_schemas, list) or not raw_schemas:
             raise NetSerializerError("Manifest contains no type schemas")
 
         by_id: dict[int, Mapping[str, Any]] = {}
         by_name: dict[str, Mapping[str, Any]] = {}
-        for schema in schemas:
-            if not isinstance(schema, Mapping):
+        schemas: list[Mapping[str, Any]] = []
+        schema_keys = (
+            ("id", "Id"),
+            ("fullName", "FullName"),
+            ("assemblyQualifiedName", "AssemblyQualifiedName"),
+            ("assembly", "Assembly"),
+            ("serializer", "Serializer"),
+            ("canCallDirect", "CanCallDirect"),
+            ("isValueType", "IsValueType"),
+            ("isArray", "IsArray"),
+            ("isEnum", "IsEnum"),
+            ("isSealed", "IsSealed"),
+            ("elementType", "ElementType"),
+            ("elementFullName", "ElementFullName"),
+            ("subtypes", "Subtypes"),
+            ("enumUnderlyingType", "EnumUnderlyingType"),
+            ("fields", "Fields"),
+            ("deltaFields", "DeltaFields"),
+        )
+        for raw_schema in raw_schemas:
+            if not isinstance(raw_schema, Mapping):
                 raise NetSerializerError("Invalid type schema entry")
+            schema = {camel: pick(raw_schema, camel, pascal) for camel, pascal in schema_keys}
+            schemas.append(schema)
             type_id = schema.get("id")
             if isinstance(type_id, bool) or not isinstance(type_id, int) or type_id <= 0:
                 raise NetSerializerError(f"Invalid NetSerializer type ID: {type_id!r}")
@@ -94,10 +126,17 @@ class NetSerializerManifest:
                         raise NetSerializerError(f"Ambiguous type name in manifest: {name}")
                     by_name[name] = schema
 
-        hash_value = data.get("serializerSha256")
+        hash_value = pick(data, "serializerSha256", "SerializerSha256")
         if not isinstance(hash_value, str) or len(hash_value) != 64:
             raise NetSerializerError("Manifest has no valid serializer SHA-256")
-        return cls(data, by_id, by_name, hash_value.upper())
+        normalized_data = dict(data)
+        normalized_data["format"] = format_name
+        normalized_data["target"] = target
+        normalized_data["types"] = schemas
+        normalized_data["rootTypes"] = pick(data, "rootTypes", "RootTypes") or []
+        normalized_data["hashManifest"] = pick(data, "hashManifest", "HashManifest") or []
+        normalized_data["serializerSha256"] = hash_value.upper()
+        return cls(normalized_data, by_id, by_name, hash_value.upper())
 
     @property
     def target(self) -> Mapping[str, Any]:
