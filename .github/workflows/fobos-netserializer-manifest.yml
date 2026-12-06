@@ -31,7 +31,7 @@ jobs:
           repository: dead-space-server/dead-space-14
           ref: 6bc1d4c1476ff80aea62ad6a4e483c87de2896a4
           path: fobos
-          submodules: true
+          submodules: recursive
           persist-credentials: false
 
       - name: Verify source pins
