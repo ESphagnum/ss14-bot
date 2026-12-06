@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from ss14_robust import RobustProtocolError, _zstd_decompress
 from ss14_wire import BitReader, WireError
 
-DEFAULT_MAX_STATE_BYTES = 128 * 1024 * 1024
+DEFAULT_MAX_STATE_BYTES = 20 * 1024 * 1024
 
 @dataclass(frozen=True, slots=True)
 class MsgStatePayload:
