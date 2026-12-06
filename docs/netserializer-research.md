@@ -49,6 +49,18 @@ Consequently, a working GameState decoder must be tied to a specific compatible 
 
 This is still a normalized in-memory model, not a byte-level NetSerializer implementation. Component state objects remain opaque until their versioned schemas and custom serializers are available.
 
+## Target build: DeadSpace14 Fobos (f1)
+
+The supported target for this client is intentionally narrowed to the DeadSpace14 Fobos main server selected by the project owner: `f1.deadspace14.net`. Titan and other DeadSpace14 servers are out of scope unless explicitly added later.
+
+Repository investigation found:
+- `dead-space-server/dead-space-14` identifies itself as the source repository for the Fobos build.
+- Its `.gitmodules` config points the `RobustToolbox` submodule at `https://github.com/dead-space-server/RobustToolbox.git` and names the `deadspace` branch.
+- The current tip of that engine branch resolves to commit `6ef44de5317a82f32643c94dade705d16bbce6ce`, whose merge message says it updates the engine to v297.0.1.
+- Important: the branch tip is not automatically proof of the exact gitlink commit pinned by the Fobos content checkout used by the live server. Before generating the decoder manifest, resolve the submodule gitlink at the exact Fobos content revision/build deployed to f1, and verify that the live server is running that build.
+
+This scope lets us implement a single verified protocol profile rather than a speculative multi-version SS14 decoder. The eventual manifest should record at minimum the Fobos content commit, RobustToolbox gitlink commit, engine version, serializer hash, and generated NetSerializer type-ID map.
+
 ## Next implementation step
 
 1. Pin the target server's RobustToolbox and content commit/build.
