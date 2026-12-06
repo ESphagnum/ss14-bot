@@ -72,15 +72,40 @@ jobs:
       - name: Validate generated manifest with the Python decoder
         run: |
           python - <<'PY'
-          from ss14_netserializer import NetSerializerManifest, GAME_STATE_TYPE
+          from ss14_netserializer import (
+              NetSerializerGameStateDecoder,
+              NetSerializerManifest,
+              GAME_STATE_TYPE,
+          )
+          from ss14_wire import BitWriter
 
           manifest = NetSerializerManifest.load("data/fobos/netserializer-map.json")
           game_state = manifest.schema_for(GAME_STATE_TYPE)
+          entity_state = manifest.schema_for("Robust.Shared.GameObjects.EntityState")
           assert len(manifest.types_by_id) == 4527, len(manifest.types_by_id)
           assert len(manifest.raw["rootTypes"]) == 3466, len(manifest.raw["rootTypes"])
           assert len(game_state["fields"]) == 7, game_state["fields"]
           assert manifest.serializer_sha256 == "362DCA851B491CEE585DCE813CAB45858A158DCFA22368B760AA28366847F00A"
-          print(f"Validated {len(manifest.types_by_id)} type IDs; GameState ID={game_state['id']}; SHA256={manifest.serializer_sha256}")
+
+          # Decode a byte fixture using IDs from the exact generated content+engine map.
+          writer = BitWriter()
+          writer.write_varuint32(1)  # empty EntityDeletions
+          writer.write_varuint32(2)  # one EntityState
+          writer.write_varuint32(entity_state["id"])  # real polymorphic type ID
+          writer.write_varuint32(1)  # empty ComponentChanges
+          writer.write_varuint32(100)  # EntityLastModified.Value
+          writer.write_varuint32(0)  # null NetComponents HashSet
+          writer.write_varint32(77)  # NetEntity.Id
+          writer.write_bytes(b"\\x01")  # ForceSendReliably
+          writer.write_varuint32(0)  # FromSequence.Value
+          writer.write_varuint32(10)  # LastProcessedInput
+          writer.write_varuint32(1)  # empty PlayerStates
+          writer.write_varuint32(101)  # ToSequence.Value
+          decoded = NetSerializerGameStateDecoder(manifest).decode_game_state(writer.finish())
+          assert decoded.entity_states[0].net_entity.id == 77
+          assert decoded.entity_states[0].entity_last_modified_tick == 100
+          assert decoded.force_send_reliably and decoded.to_sequence == 101
+          print(f"Validated {len(manifest.types_by_id)} type IDs; GameState ID={game_state['id']}; EntityState ID={entity_state['id']}; SHA256={manifest.serializer_sha256}")
           PY
 
       - name: Upload generated manifest
