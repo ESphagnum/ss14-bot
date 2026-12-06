@@ -211,3 +211,44 @@ def test_game_state_trailing_bytes_are_rejected():
     decoder = NetSerializerGameStateDecoder(manifest())
     with pytest.raises(NetSerializerError, match="unread bytes"):
         decoder.decode_game_state(encode_game_state() + b"\x00")
+
+
+def test_manifest_loader_accepts_csharp_pascal_case_schema():
+    source = manifest()
+    schema_key_map = {
+        "id": "Id",
+        "fullName": "FullName",
+        "assemblyQualifiedName": "AssemblyQualifiedName",
+        "assembly": "Assembly",
+        "serializer": "Serializer",
+        "canCallDirect": "CanCallDirect",
+        "isValueType": "IsValueType",
+        "isArray": "IsArray",
+        "isEnum": "IsEnum",
+        "isSealed": "IsSealed",
+        "elementType": "ElementType",
+        "elementFullName": "ElementFullName",
+        "subtypes": "Subtypes",
+        "enumUnderlyingType": "EnumUnderlyingType",
+        "fields": "Fields",
+        "deltaFields": "DeltaFields",
+    }
+    pascal = {
+        "Format": source["format"],
+        "Target": {
+            "ContentCommit": source["target"]["contentCommit"],
+            "RobustToolboxCommit": source["target"]["robustToolboxCommit"],
+            "NetSerializerVersion": source["target"]["netSerializerVersion"],
+        },
+        "SerializerSha256": source["serializerSha256"],
+        "RootTypes": [],
+        "HashManifest": [],
+        "Types": [
+            {schema_key_map[key]: value for key, value in schema.items() if key in schema_key_map}
+            for schema in source["types"]
+        ],
+    }
+
+    loaded = NetSerializerManifest.load(pascal)
+    assert loaded.types_by_id[3]["fullName"] == GAME_STATE
+    assert loaded.schema_for(GAME_STATE)["id"] == 3
