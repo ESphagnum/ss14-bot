@@ -314,8 +314,8 @@ class _Reader:
                 for pair in pairs:
                     if not isinstance(pair, Mapping):
                         raise NetSerializerError("Dictionary element is not a KeyValuePair")
-                    key = pair.get("Key")
-                    value = pair.get("Value")
+                    key = pair.get("Key", pair.get("key", pair.get("_key")))
+                    value = pair.get("Value", pair.get("value", pair.get("_value")))
                     try:
                         result[key] = value
                     except TypeError:
@@ -385,8 +385,8 @@ class _Reader:
             scale = (scale_sign & ~1) >> 1
             negative = bool(scale_sign & 1)
             mantissa = ((high << 64) | low_mid)
-            value = Decimal(mantissa).scaleb(-scale)
-            return -value if negative else value
+            digits = tuple(int(digit) for digit in str(mantissa)) if mantissa else (0,)
+            return Decimal((1 if negative else 0, digits, -scale))
         if full_name == "System.DateTime":
             return {"$datetime_binary": self.read_int64()}
         if full_name == "System.String":
