@@ -139,6 +139,31 @@ so an unknown component type cannot safely be skipped.
 - Captured live `MsgState` fixture and end-to-end entity/component
   cross-check: not yet available.
 
+
+## Client integration
+
+`SS14HeadlessClient` now accepts `netserializer_manifest=` (a JSON path or
+already-loaded manifest). It also auto-loads
+`data/fobos/netserializer-map.json` when that file exists in the checkout.
+After login, it passes the mapped-string package from the completed bootstrap
+handshake into `NetSerializerGameStateDecoder`. Incoming `MsgState` messages
+are unwrapped, decompressed, decoded as a direct `GameState`, applied to
+`EntityWorld`, and emitted through the `game_state` and `state_applied`
+events. Without a local manifest, the client retains the previous raw-message
+behavior.
+
+Example:
+
+```python
+client = SS14HeadlessClient(
+    credentials,
+    netserializer_manifest="data/fobos/netserializer-map.json",
+)
+client.on("game_state", lambda state, apply_result, world: print(
+    state.to_sequence, len(world), world.local_player_spawned
+))
+```
+
 ## Important implementation files
 
 - `ss14_msg_state.py`: length/compression envelope.
