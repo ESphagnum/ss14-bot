@@ -218,7 +218,12 @@ class _Reader:
     def _schema_element_direct(self, type_name: str | None) -> bool:
         if not type_name:
             return False
-        return bool(self.manifest.schema_for(type_name).get("canCallDirect", False))
+        try:
+            return bool(self.manifest.schema_for(type_name).get("canCallDirect", False))
+        except NetSerializerError:
+            # Interfaces and abstract element types are intentionally omitted
+            # from the NetSerializer type map and travel through ObjectSerializer.
+            return False
 
     def _collection_count(self, length_plus_one: int) -> int | None:
         if length_plus_one == 0:
