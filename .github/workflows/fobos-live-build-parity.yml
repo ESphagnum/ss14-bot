@@ -67,20 +67,38 @@ jobs:
           from ss14_netserializer import NetSerializerManifest
 
           checked_in = NetSerializerManifest.load("data/fobos/netserializer-map.json")
+          import os
+
           advertised = NetSerializerManifest.load(
-              __import__("os").path.join(
-                  __import__("os").environ["RUNNER_TEMP"],
+              os.path.join(
+                  os.environ["RUNNER_TEMP"],
                   "fobos-live-build",
                   "netserializer-map.json",
-              )
+              ),
+              require_fobos_pin=False,
           )
 
-          print(f"Checked-in content commit: {checked_in.raw['target']['contentCommit']}")
-          print(f"Advertised F1 content commit: {advertised.raw['target']['contentCommit']}")
-          print(f"Checked-in root types: {len(checked_in.raw['rootTypes'])}")
-          print(f"Advertised root types: {len(advertised.raw['rootTypes'])}")
-          print(f"Checked-in serializer hash: {checked_in.serializer_sha256}")
-          print(f"Advertised serializer hash: {advertised.serializer_sha256}")
+          checked_target = checked_in.target
+          advertised_target = advertised.target
+          expected_robust = "26575cdb37178f55f33ac40e277770e3c0e9784b"
+          expected_netserializer = "1.1.1"
+          if advertised_target.get("robustToolboxCommit") != expected_robust:
+              raise SystemExit(
+                  "Advertised build uses an unexpected RobustToolbox commit: "
+                  f"{advertised_target.get('robustToolboxCommit')!r}"
+              )
+          if advertised_target.get("netSerializerVersion") != expected_netserializer:
+              raise SystemExit(
+                  "Advertised build uses an unexpected NetSerializer version: "
+                  f"{advertised_target.get('netSerializerVersion')!r}"
+              )
+
+          print(f"Checked-in content commit: {checked_target['contentCommit']}", flush=True)
+          print(f"Advertised F1 content commit: {advertised_target['contentCommit']}", flush=True)
+          print(f"Checked-in root types: {len(checked_in.raw['rootTypes'])}", flush=True)
+          print(f"Advertised root types: {len(advertised.raw['rootTypes'])}", flush=True)
+          print(f"Checked-in serializer hash: {checked_in.serializer_sha256}", flush=True)
+          print(f"Advertised serializer hash: {advertised.serializer_sha256}", flush=True)
 
           if checked_in.serializer_sha256 != advertised.serializer_sha256:
               raise SystemExit(
