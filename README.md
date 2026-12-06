@@ -158,6 +158,21 @@ await bot.wait_until_online(timeout=5)
 
 **Ограничение:** end-to-end подключение к публичному SS14 серверу пока не подтверждено. Текущие тесты используют локальные fake peers/sessions и проверяют отдельные протокольные этапы, сериализацию, crypto primitives и transfer bootstrap. Бот пока не управляет игровым персонажем и не притворяется, что `MsgLoginSuccess` равен `spawn`.
 
+## Диагностика живого F1 MsgState
+
+Для проверки реального игрового потока (только если сервер разрешает автоматизированных клиентов) после установки зависимостей и входа через Auth CLI:
+
+```bash
+python ss14_cli.py login --username MY_SS14_LOGIN
+python tools/f1_state_probe.py --host f1.deadspace14.net --port 1212 --username MY_SS14_LOGIN
+```
+
+Утилита ждёт и декодирует три GameState, выводит sequence, число entity/component changes, состояние local player и SHA-256 локальной карты сериализатора. Этот SHA — хеш manifest клиента, **не** runtime-хеш сервера.
+
+Чтобы сохранить расшифрованные тела MsgState для локального анализа, явно добавь `--capture-dir ./private-f1-capture`. Файлы могут содержать имена игроков и другое игровое состояние: не публикуй их и передавай только после проверки/редактирования. Не передавай никому Auth session JSON или токен.
+
+Для runtime `Serializer Types Hash` нужен отдельный вывод из startup log работающего сервера; обычный клиентский handshake этот хеш не сообщает. Запроси его у администратора F1, если у тебя нет доступа к серверным логам.
+
 ## Тесты
 
 ```bash
