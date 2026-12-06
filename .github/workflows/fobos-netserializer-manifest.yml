@@ -69,6 +69,20 @@ jobs:
             --robusttoolbox-commit 26575cdb37178f55f33ac40e277770e3c0e9784b \
             --output data/fobos/netserializer-map.json
 
+      - name: Validate generated manifest with the Python decoder
+        run: |
+          python - <<'PY'
+          from ss14_netserializer import NetSerializerManifest, GAME_STATE_TYPE
+
+          manifest = NetSerializerManifest.load("data/fobos/netserializer-map.json")
+          game_state = manifest.schema_for(GAME_STATE_TYPE)
+          assert len(manifest.types_by_id) == 4527, len(manifest.types_by_id)
+          assert len(manifest.raw["rootTypes"]) == 3466, len(manifest.raw["rootTypes"])
+          assert len(game_state["fields"]) == 7, game_state["fields"]
+          assert manifest.serializer_sha256 == "362DCA851B491CEE585DCE813CAB45858A158DCFA22368B760AA28366847F00A"
+          print(f"Validated {len(manifest.types_by_id)} type IDs; GameState ID={game_state['id']}; SHA256={manifest.serializer_sha256}")
+          PY
+
       - name: Upload generated manifest
         uses: actions/upload-artifact@v4
         with:
