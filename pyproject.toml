@@ -22,7 +22,7 @@ test = ["pytest>=8.0,<10.0", "pytest-asyncio>=0.23,<2.0"]
 ss14-cli = "ss14_cli:main"
 
 [tool.setuptools]
-py-modules = ["ss14_cli", "ss14_protocol", "ss14_bot", "ss14_wire", "ss14_crypto", "ss14_lidgren", "ss14_sodium", "ss14_login", "ss14_robust", "ss14_client", "ss14_entities", "ss14_msg_state"]
+py-modules = ["ss14_cli", "ss14_protocol", "ss14_bot", "ss14_wire", "ss14_crypto", "ss14_lidgren", "ss14_sodium", "ss14_login", "ss14_robust", "ss14_client", "ss14_entities", "ss14_msg_state", "ss14_netserializer"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
