@@ -12,7 +12,8 @@ import inspect
 import struct
 import uuid
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable
+from pathlib import Path
+from typing import Any, Awaitable, Callable, Mapping
 
 from ss14_lidgren import LidgrenError, LidgrenUDPClient, LidgrenSession
 from ss14_login import AuthCredentials, RobustLoginClient, RobustLoginResult
@@ -23,6 +24,8 @@ from ss14_robust import (
     BootstrapResult,
 )
 from ss14_wire import BitReader, BitWriter, WireError
+from ss14_entities import EntityWorld, GameState
+from ss14_netserializer import NetSerializerGameStateDecoder
 
 
 class SS14ClientError(ConnectionError):
@@ -83,6 +86,11 @@ class SS14HeadlessClient:
     ``connect()`` returns after RobustToolbox has completed both the mapped
     string serializer handshake and transfer initialization. It does NOT mean
     that a local player entity has spawned into the round yet.
+
+    When the pinned Fobos manifest is present at data/fobos/netserializer-map.json
+    (or supplied as netserializer_manifest), MsgState packets are decoded into
+    GameState and applied to entity_world. The mapped-string table comes from
+    the completed bootstrap handshake.
     """
 
     def __init__(
@@ -92,11 +100,20 @@ class SS14HeadlessClient:
         login_timeout: float = 20.0,
         bootstrap_timeout: float = 60.0,
         cache_dir: str | None = None,
+        netserializer_manifest: str | Path | Mapping[str, Any] | None = None,
+        require_fobos_pin: bool = True,
     ) -> None:
         self.credentials = credentials
         self.login_timeout = login_timeout
         self.bootstrap_timeout = bootstrap_timeout
         self.cache_dir = cache_dir
+        default_manifest = Path(__file__).resolve().parent / "data" / "fobos" / "netserializer-map.json"
+        self.netserializer_manifest = netserializer_manifest
+        if self.netserializer_manifest is None and default_manifest.is_file():
+            self.netserializer_manifest = default_manifest
+        self.require_fobos_pin = require_fobos_pin
+        self.state_decoder: NetSerializerGameStateDecoder | None = None
+        self.entity_world = EntityWorld()
         self.events: dict[str, list[EventHandler]] = {}
         self.client: LidgrenUDPClient | None = None
         self.session: LidgrenSession | None = None
@@ -107,7 +124,7 @@ class SS14HeadlessClient:
         self.port: int | None = None
         self.connected = False
         self._receive_task: asyncio.Task[None] | None = None
-        self._receive_queue: asyncio.Queue[NetMessage | PlayerList | None] = asyncio.Queue()
+        self._receive_queue: asyncio.Queue[NetMessage | PlayerList | GameState | None] = asyncio.Queue()
 
     def on(self, event: str, callback: EventHandler) -> Callable[[], None]:
         self.events.setdefault(event, []).append(callback)
@@ -172,6 +189,15 @@ class SS14HeadlessClient:
                 self.session,
                 user_id=self.login_result.login.user_id,
             )
+            self.entity_world.reset()
+            self.entity_world.set_local_user_id(self.login_result.login.user_id)
+            self.state_decoder = None
+            if self.netserializer_manifest is not None:
+                self.state_decoder = NetSerializerGameStateDecoder(
+                    self.netserializer_manifest,
+                    mapped_strings=self.bootstrap_result.mapped_strings,
+                    require_fobos_pin=self.require_fobos_pin,
+                )
             self.connected = True
             self._receive_task = asyncio.create_task(
                 self._receive_loop(), name="ss14-client-events"
@@ -237,8 +263,8 @@ class SS14HeadlessClient:
             delivery="unordered",
         )
 
-    async def receive(self, timeout: float | None = None) -> NetMessage | PlayerList:
-        """Return the next decoded app message while the event pump stays active."""
+    async def receive(self, timeout: float | None = None) -> NetMessage | PlayerList | GameState:
+        """Return the next decoded app message or a normalized GameState."""
         if not self.connected and self._receive_queue.empty():
             raise SS14ClientError("client is not connected")
         try:
@@ -257,9 +283,21 @@ class SS14HeadlessClient:
             try:
                 message = await self.bootstrap.receive_net_message(self.session)
                 if message.name == "MsgPlayerList":
-                    result: NetMessage | PlayerList = decode_player_list(message.body)
+                    result: NetMessage | PlayerList | GameState = decode_player_list(message.body)
                     await self._receive_queue.put(result)
                     await self.emit("player_list", players=result.players)
+                elif message.name == "MsgState" and self.state_decoder is not None:
+                    state = self.state_decoder.decode_msg_state(message.body)
+                    applied = self.entity_world.apply(state)
+                    result = state
+                    await self._receive_queue.put(result)
+                    await self.emit(
+                        "game_state",
+                        state=state,
+                        apply_result=applied,
+                        world=self.entity_world,
+                    )
+                    await self.emit("state_applied", result=applied, world=self.entity_world)
                 else:
                     result = message
                     await self._receive_queue.put(result)
@@ -317,6 +355,8 @@ class SS14HeadlessClient:
         self.session = None
         self.client = None
         self.login_result = None
+        self.state_decoder = None
+        self.entity_world.reset()
         self._receive_queue.put_nowait(None)
         self.bootstrap_result = None
         self.bootstrap = None
