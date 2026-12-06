@@ -1,18 +1,54 @@
-# NetSerializer / GameState research notes
+# Fobos NetSerializer / GameState protocol profile
 
-## Confirmed message boundary
+## Build lock
 
-RobustToolbox `MsgState.ReadFromBuffer` reads two signed variable-length 32-bit integers:
+The target profile is the public Fobos source snapshot below, not the moving
+`deadspace` branch tip:
+
+| Item | Pinned value |
+|---|---|
+| Content repository | `dead-space-server/dead-space-14` |
+| Content commit | `6bc1d4c1476ff80aea62ad6a4e483c87de2896a4` |
+| Engine repository | `dead-space-server/RobustToolbox` |
+| Engine submodule gitlink | `26575cdb37178f55f33ac40e277770e3c0e9784b` |
+| NetSerializer package | `SpaceWizards.NetSerializer 1.1.1` |
+| Target endpoint | `f1.deadspace14.net` |
+
+At the pinned content commit, `.gitmodules` names the `deadspace` branch,
+but the gitlink stored in the Fobos tree is
+`26575cdb37178f55f33ac40e277770e3c0e9784b`. The branch head
+`6ef44de5317a82f32643c94dade705d16bbce6ce` is not the gitlink and must not be
+substituted for it.
+
+This pins the public Fobos source checkout. It does **not** by itself prove
+that the live f1 process currently runs this exact content build. Before
+treating the generated manifest as live-server verified, compare its
+`serializerSha256` with the `Serializer Types Hash` emitted by the server
+running on f1. The NetSerializer hash is distinct from the Robust mapped-string
+package hash.
+
+## MsgState envelope
+
+At the pinned engine commit, `MsgState.ReadFromBuffer` reads two signed
+variable-length 32-bit integers:
+
 1. uncompressed GameState byte length;
 2. compressed byte length (zero means raw bytes).
 
-For a compressed message, the second value is the exact Zstandard frame length. The decompressed stream is passed directly to `IRobustSerializer.DeserializeDirect<GameState>`. There is no additional GameState type ID at the root.
+For Fobos, the declared uncompressed length must be positive and no greater
+than `20 * 1024 * 1024`. When compressed length is positive, exactly that many
+bytes are passed to Zstandard decompression. The resulting stream is handed
+directly to `DeserializeDirect<GameState>`; the root GameState has no leading
+NetSerializer type ID.
 
-The existing `decode_msg_state` function implements only this envelope and intentionally does not parse the returned bytes as a GameState.
+`ss14_msg_state.py` now applies the 20 MiB Fobos bound. It still only unwraps
+the envelope; `ss14_netserializer.py` performs the versioned GameState decode.
 
-## GameState data model
+## GameState layout
 
-The current RobustToolbox source declares the following fields in `GameState`:
+The pinned `Robust.Shared.GameStates.GameState` contains:
+
+- `bool ForceSendReliably`
 - `GameTick FromSequence`
 - `GameTick ToSequence`
 - `uint LastProcessedInput`
@@ -20,51 +56,95 @@ The current RobustToolbox source declares the following fields in `GameState`:
 - `NetListAsArray<SessionState> PlayerStates`
 - `NetListAsArray<NetEntity> EntityDeletions`
 
-`EntityState` contains:
-- `NetEntity NetEntity`
-- `NetListAsArray<ComponentChange> ComponentChanges`
-- `GameTick EntityLastModified`
-- optional `HashSet<ushort> NetComponents`
+The `PayloadSize` property has a `[field:NonSerialized]` backing field, so it
+is not part of the NetSerializer payload.
 
-`ComponentChange` contains a nullable `IComponentState State`, `ushort NetID`, and `GameTick LastModifiedTick`.
+NetSerializer's `GenericSerializer` obtains instance fields via
+`Helpers.GetFieldInfos`: base fields first, then each declaring type's fields
+sorted by `FieldInfo.Name` with `StringComparer.Ordinal`, excluding
+`NotSerialized` fields. Thus GameState's wire field order is:
 
-`SessionState` carries a `NetUserId UserId`, name, status, and nullable `NetEntity ControlledEntity`. The client can resolve its controlled entity by matching the login UUID to `SessionState.UserId`; the entity can arrive in the same or a later state packet.
+1. `EntityDeletions`
+2. `EntityStates`
+3. `ForceSendReliably`
+4. `FromSequence`
+5. `LastProcessedInput`
+6. `PlayerStates`
+7. `ToSequence`
 
-## NetSerializer type map: critical compatibility constraint
+This is not source declaration order. Auto-property backing fields in
+`EntityState` and `SessionState` also participate in the ordinal field sort.
 
-RobustToolbox initializes NetSerializer from every type marked `[NetSerializable]`, sorted by `Type.FullName` using ordinal/invariant string ordering, then adds a small set of always-serializable math types. It also registers custom serializers, including:
-- mapped strings;
-- math types;
-- component delta states;
-- formatted strings;
-- unsafe/safe float handling depending on serializer flags.
+### Entity and session records
 
-NetSerializer assigns type IDs while traversing the type graph. The IDs are not simply hashes of names and cannot safely be guessed from a few known types. The serializer's SHA-256 manifest includes each assigned type ID and its full type name. The Robust mapped-string handshake is a separate mapping and does not provide this NetSerializer type map.
+`EntityState` carries a `NetEntity`, a `NetListAsArray<ComponentChange>`,
+`GameTick EntityLastModified`, and nullable `HashSet<ushort> NetComponents`.
 
-Consequently, a working GameState decoder must be tied to a specific compatible RobustToolbox + game-content build, or be given a verified type-map/schema manifest for that build. The serializer hash should be checked before decoding any object state.
+`ComponentChange` carries nullable `IComponentState State`, `ushort NetID`,
+and `GameTick LastModifiedTick`. Its generic-serializer field order is
+`LastModifiedTick`, `NetID`, `State`.
 
-## Session/entity model added in this branch
+`SessionState` carries `NetUserId UserId`, `string Name`,
+`SessionStatus Status`, obsolete `short Ping`, and nullable
+`NetEntity ControlledEntity`. Auto-property backing fields are serialized
+too. The local controlled entity is resolved by matching the login UUID to
+`SessionState.UserId`; the entity can appear in the same or a later PVS
+state.
 
-`ss14_entities.py` now models `SessionState` and resolves the local controlled entity using the login UUID. `EntityWorld.local_player_spawned` distinguishes a known controlled-entity reference from an entity that has actually appeared in the local PVS snapshot.
+## NetSerializer type map and custom serializers
 
-This is still a normalized in-memory model, not a byte-level NetSerializer implementation. Component state objects remain opaque until their versioned schemas and custom serializers are available.
+RobustSerializer builds its root type set from the loaded
+`[NetSerializable]` types discovered by the server ReflectionManager. It sorts
+by `Type.FullName` using `StringComparer.InvariantCulture`, then appends
+`Robust.Shared.Maths.Vector2i` and `System.Numerics.Vector2`. NetSerializer
+traverses the resulting graph and assigns numeric IDs; these IDs are not
+hashes and cannot be inferred from a short list of GameState types.
 
-## Target build: DeadSpace14 Fobos (f1)
+At this engine revision, RobustSerializer installs custom serializers in this
+order:
 
-The supported target for this client is intentionally narrowed to the DeadSpace14 Fobos main server selected by the project owner: `f1.deadspace14.net`. Titan and other DeadSpace14 servers are out of scope unless explicitly added later.
+1. `RobustMappedStringSerializer`
+2. `NetMathSerializer`
+3. `NetBitArraySerializer`
+4. `NetComponentDeltaStateSerializer`
+5. `NetFormattedStringSerializer`
+6. `NetUnsafeFloatSerializer`
+7. `NetSafeFloatSerializer` only when `FloatFlags.RemoveReadNan` is enabled
 
-Repository investigation found:
-- `dead-space-server/dead-space-14` identifies itself as the source repository for the Fobos build.
-- Its `.gitmodules` config points the `RobustToolbox` submodule at `https://github.com/dead-space-server/RobustToolbox.git` and names the `deadspace` branch.
-- The current tip of that engine branch resolves to commit `6ef44de5317a82f32643c94dade705d16bbce6ce`, whose merge message says it updates the engine to v297.0.1.
-- Important: the branch tip is not automatically proof of the exact gitlink commit pinned by the Fobos content checkout used by the live server. Before generating the decoder manifest, resolve the submodule gitlink at the exact Fobos content revision/build deployed to f1, and verify that the live server is running that build.
+The mapped-string dictionary is a separate runtime handshake. Its entries are
+needed to decode mapped `string` values, but they do not supply NetSerializer
+type IDs.
 
-This scope lets us implement a single verified protocol profile rather than a speculative multi-version SS14 decoder. The eventual manifest should record at minimum the Fobos content commit, RobustToolbox gitlink commit, engine version, serializer hash, and generated NetSerializer type-ID map.
+`tools/FobosTypeMapDump` instantiates the pinned NetSerializer package,
+recreates the server ReflectionManager discovery and root ordering from the
+built Fobos assemblies, then writes both the ID table and field/custom
+serializer schema. The `.github/workflows/fobos-netserializer-manifest.yml`
+workflow checks the two git SHAs before building the pinned content source and
+generating `data/fobos/netserializer-map.json`. The generated file records
+the serializer SHA and assembly set.
 
-## Next implementation step
+The Python reader is fail-closed. It rejects unknown type IDs, missing mapped
+strings, unsupported serializer kinds, excessive collection lengths, and
+trailing bytes. NetSerializer object values have no generic enclosing length,
+so an unknown component type cannot safely be skipped.
 
-1. Pin the target server's RobustToolbox and content commit/build.
-2. Obtain or generate the exact NetSerializer type map and its SHA-256 manifest from that build.
-3. Implement bounded primitive, object, array, collection, nullable, enum, and custom mapped-string readers.
-4. Implement Robust's custom `IComponentState` / delta-state serializer.
-5. Add captured MsgState fixtures from that exact build and verify decoded GameState fields against the server's own serializer output.
+## Verification status
+
+- Source pins and serializer implementation: inspected at the exact public
+  gitlink.
+- Type-map generator and build workflow: added to this PR.
+- Generated type map: produced by the pinned-source GitHub Actions build; the
+  resulting `serializerSha256` still needs comparison with the live f1 server
+  startup hash before calling the profile deployment-verified.
+- Captured live `MsgState` fixture and end-to-end entity/component
+  cross-check: not yet available.
+
+## Important implementation files
+
+- `ss14_msg_state.py`: length/compression envelope.
+- `ss14_netserializer.py`: generic NetSerializer reader and normalized
+  `GameState` conversion.
+- `ss14_entities.py`: transactional PVS entity/session model.
+- `tools/FobosTypeMapDump`: build-time type map and schema generator.
+- `.github/workflows/fobos-netserializer-manifest.yml`: reproducible pinned
+  source build and manifest generation.
