@@ -287,6 +287,9 @@ class SS14HeadlessClient:
                     await self._receive_queue.put(result)
                     await self.emit("player_list", players=result.players)
                 elif message.name == "MsgState" and self.state_decoder is not None:
+                    # Expose the decrypted MsgState body to opt-in diagnostics.
+                    # Consumers must treat captures as potentially sensitive game data.
+                    await self.emit("msg_state_packet", body=message.body)
                     state = self.state_decoder.decode_msg_state(message.body)
                     applied = self.entity_world.apply(state)
                     result = state
