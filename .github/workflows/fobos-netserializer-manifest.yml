@@ -96,7 +96,7 @@ jobs:
           writer.write_varuint32(100)  # EntityLastModified.Value
           writer.write_varuint32(0)  # null NetComponents HashSet
           writer.write_varint32(77)  # NetEntity.Id
-          writer.write_bytes(b"\\x01")  # ForceSendReliably
+          writer.write_bytes(b"\x01")  # ForceSendReliably
           writer.write_varuint32(0)  # FromSequence.Value
           writer.write_varuint32(10)  # LastProcessedInput
           writer.write_varuint32(1)  # empty PlayerStates
