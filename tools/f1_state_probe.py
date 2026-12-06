@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Opt-in F1 MsgState diagnostic probe.
+
+Use only with an account and server that permit automated clients. Raw captures
+may contain player/session/game data; they are written only when --capture-dir
+is explicitly supplied. Never publish auth session files.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from ss14_client import SS14HeadlessClient
+from ss14_login import AuthCredentials
+
+
+def summarize(state, world, applied, manifest_hash: str) -> dict:
+    component_changes = sum(len(entity.component_changes) for entity in state.entity_states)
+    return {
+        "from_sequence": state.from_sequence,
+        "to_sequence": state.to_sequence,
+        "full_state": state.is_full_state,
+        "entity_states": len(state.entity_states),
+        "component_changes": component_changes,
+        "entity_deletions": len(state.entity_deletions),
+        "player_states": len(state.player_states),
+        "world_entities": len(world),
+        "local_player_entity": (
+            world.local_player.id if world.local_player is not None else None
+        ),
+        "local_player_spawned": world.local_player_spawned,
+        "apply": {
+            "created_entities": len(applied.created_entities),
+            "updated_entities": len(applied.updated_entities),
+            "deleted_entities": len(applied.deleted_entities),
+            "added_components": len(applied.added_components),
+            "updated_components": len(applied.updated_components),
+            "removed_components": len(applied.removed_components),
+        },
+        "client_manifest_serializer_sha256": manifest_hash,
+    }
+
+
+async def run(args: argparse.Namespace) -> int:
+    credentials = AuthCredentials.from_file(args.session)
+    client = SS14HeadlessClient(
+        credentials,
+        cache_dir=args.cache_dir,
+        netserializer_manifest=args.manifest,
+    )
+    states: asyncio.Queue[dict] = asyncio.Queue()
+    capture_dir = Path(args.capture_dir).expanduser() if args.capture_dir else None
+    if capture_dir is not None:
+        capture_dir.mkdir(parents=True, exist_ok=True)
+
+    packet_index = 0
+
+    def on_packet(body: bytes, **_):
+        nonlocal packet_index
+        packet_index += 1
+        digest = hashlib.sha256(body).hexdigest()
+        record = {"packet_index": packet_index, "bytes": len(body), "sha256": digest}
+        if capture_dir is not None:
+            path = capture_dir / f"msgstate-{packet_index:04d}.bin"
+            path.write_bytes(body)
+            record["saved_to"] = str(path)
+        print(json.dumps({"msg_state_packet": record}, ensure_ascii=False), flush=True)
+
+    def on_state(state, world, apply_result, **_):
+        manifest_hash = (
+            client.state_decoder.manifest.serializer_sha256
+            if client.state_decoder is not None else "unavailable"
+        )
+        states.put_nowait(summarize(state, world, apply_result, manifest_hash))
+
+    client.on("msg_state_packet", on_packet)
+    client.on("game_state", on_state)
+    client.on("disconnect", lambda reason, **_: print(
+        json.dumps({"disconnect": reason}, ensure_ascii=False), flush=True
+    ))
+
+    try:
+        await client.connect(
+            args.host,
+            args.port,
+            username=args.username,
+            server_info_url=args.server_info_url,
+        )
+        print(json.dumps({
+            "connected": True,
+            "host": args.host,
+            "port": args.port,
+            "mapped_string_count": len(client.bootstrap_result.mapped_strings),
+            "mapping_from_cache": client.bootstrap_result.from_cache,
+            "manifest_serializer_sha256": (
+                client.state_decoder.manifest.serializer_sha256
+                if client.state_decoder is not None else None
+            ),
+            "raw_capture_enabled": capture_dir is not None,
+        }, ensure_ascii=False), flush=True)
+
+        for _ in range(args.states):
+            try:
+                result = await asyncio.wait_for(states.get(), timeout=args.timeout)
+            except asyncio.TimeoutError:
+                print(json.dumps({"timeout_waiting_for_game_state": True}), flush=True)
+                return 2
+            print(json.dumps({"game_state": result}, ensure_ascii=False), flush=True)
+        return 0
+    finally:
+        await client.close("F1 diagnostic probe finished")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", required=True, help="Server hostname")
+    parser.add_argument("--port", type=int, default=1212)
+    parser.add_argument("--username", required=True, help="SS14 account username")
+    parser.add_argument("--session", help="Auth session JSON; defaults to the CLI session")
+    parser.add_argument("--server-info-url", help="Optional server HTTP base URL used for auth public-key lookup")
+    parser.add_argument("--manifest", default=str(ROOT / "data/fobos/netserializer-map.json"))
+    parser.add_argument("--cache-dir", default=".cache/ss14-strings")
+    parser.add_argument("--states", type=int, default=3, help="Number of MsgState packets to decode")
+    parser.add_argument("--timeout", type=float, default=60.0, help="Seconds to wait for each GameState")
+    parser.add_argument("--capture-dir", help="OPTIONAL: save decrypted MsgState bodies (sensitive data)")
+    args = parser.parse_args()
+    if args.states < 1 or args.states > 100:
+        parser.error("--states must be between 1 and 100")
+    if args.timeout <= 0:
+        parser.error("--timeout must be positive")
+    return asyncio.run(run(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
