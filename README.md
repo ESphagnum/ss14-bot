@@ -186,6 +186,7 @@ python -m pytest -q
 - `ss14_client.py` — высокоуровневый API headless-клиента.
 - `ss14_lidgren.py` — asyncio UDP client, initial approval, reliable channels, ACK/retry, fragments.
 - `ss14_login.py` — SS14 Auth и `MsgLoginSuccess`.
+- `ss14_hwid.py` — opt-in Windows HWID provider, compatible with RobustToolbox registry values.
 - `ss14_robust.py` — string table, mapped strings, Zstd/BLAKE2b validation, transfer init.
 - `ss14_wire.py` — bit-level Lidgren/Robust primitive encoders.
 - `ss14_crypto.py`, `ss14_sodium.py` — NetEncryption и libsodium backend.
