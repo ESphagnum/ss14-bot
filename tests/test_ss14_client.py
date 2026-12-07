@@ -90,7 +90,7 @@ async def test_headless_client_sends_player_list_and_console_command():
     assert session.unordered[0] == b"\x01"  # MsgPlayerListReq, empty body
     assert session.unordered[1] == b"\x02\x06status"  # MsgConCmd + Lidgren string
     await bot.send_net_message("MsgStateAck", struct.pack("<I", 9), delivery="unreliable")
-    assert session.unreliable == [b"\\x03" + struct.pack("<I", 9)]
+    assert session.unreliable == [b"\x03" + struct.pack("<I", 9)]
 
 
 class FakeReceivingBootstrap(FakeBootstrap):
@@ -179,7 +179,7 @@ async def test_game_state_event_pump_sends_unreliable_state_ack():
     try:
         state = await asyncio.wait_for(received, 1)
         assert state.to_sequence == 42
-        assert session.unreliable == [b"\\x03" + struct.pack("<I", 42)]
+        assert session.unreliable == [b"\x03" + struct.pack("<I", 42)]
         assert bot.entity_world.sequence == 42
     finally:
         bot.connected = False
@@ -187,4 +187,4 @@ async def test_game_state_event_pump_sends_unreliable_state_ack():
         with pytest.raises(asyncio.CancelledError):
             await bot._receive_task
         bot._receive_task = None
-\n
+
