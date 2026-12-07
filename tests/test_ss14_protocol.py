@@ -98,8 +98,10 @@ def test_parse_msg_encryption_request_without_preamble():
     assert parse_msg_encryption_request(payload) == (verify, b"", False)
 
 
-def test_parse_msg_encryption_request_rejects_bad_token_length():
+def test_parse_msg_encryption_request_rejects_bad_token_length_with_safe_diagnostics():
     from ss14_protocol import parse_msg_encryption_request
 
-    with pytest.raises(ProtocolError):
-        parse_msg_encryption_request(b"\x06abc\x00\x00")
+    # 0x36 is a ZigZag-encoded length of 27. The exception must not expose
+    # challenge bytes because they include a one-time verify token and key.
+    with pytest.raises(ProtocolError, match=r"получено 27.*challenge_bytes=6, first_byte=0x36"):
+        parse_msg_encryption_request(bytes([0x36]) + b"abc" + bytes([0x00]))
