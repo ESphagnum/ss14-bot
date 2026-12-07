@@ -162,6 +162,9 @@ def test_send_unreliable_uses_lidgren_unreliable_user_frame():
         def sendto(self, data, address):
             self.sent.append((bytes(data), address))
 
+        def close(self):
+            pass
+
     transport = CaptureTransport()
     remote = ("127.0.0.1", 1212)
     session = LidgrenSession(
