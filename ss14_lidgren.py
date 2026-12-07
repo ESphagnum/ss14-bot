@@ -97,7 +97,7 @@ class LidgrenSession:
 
         This matches RobustToolbox's default delivery for Entity-group
         messages such as MsgStateAck. Unreliable messages have no ACK or
-        retransmission sequence; the returned value is always zero.
+        retransmission; a rolling sequence is included for Lidgren's flow-control ACKs.
         """
         if not self.connected:
             raise LidgrenError("Lidgren session is closed")
@@ -105,9 +105,11 @@ class LidgrenSession:
         if use_encryption and self.encryption is None:
             raise LidgrenError("message encryption was requested before NetEncryption was configured")
         wire_payload = self.encryption.encrypt(payload) if use_encryption else bytes(payload)
-        packet = _encode_library_frame(1, wire_payload)
+        sequence = self._send_sequences.get(1, 0)
+        self._send_sequences[1] = (sequence + 1) % 1024
+        packet = _encode_data_frame(1, sequence, wire_payload)
         self.send_raw_datagram(packet)
-        return 0
+        return sequence
 
     async def send_reliable_ordered(
         self,
