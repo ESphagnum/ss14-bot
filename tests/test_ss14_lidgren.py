@@ -3,7 +3,7 @@ import struct
 
 import pytest
 
-from ss14_lidgren import LidgrenError, LidgrenUDPClient
+from ss14_lidgren import LidgrenError, LidgrenSession, LidgrenUDPClient
 from ss14_wire import BitWriter, decode_lidgren_datagram, encode_lidgren_message
 
 
@@ -153,3 +153,42 @@ async def test_reliable_unordered_send_waits_for_matching_ack():
     finally:
         client.close()
         transport.close()
+
+def test_send_unreliable_uses_lidgren_unreliable_user_frame():
+    class CaptureTransport:
+        def __init__(self):
+            self.sent = []
+
+        def sendto(self, data, address):
+            self.sent.append((bytes(data), address))
+
+        def close(self):
+            pass
+
+    transport = CaptureTransport()
+    remote = ("127.0.0.1", 1212)
+    session = LidgrenSession(
+        transport=transport,
+        incoming=asyncio.Queue(),
+        remote_addr=remote,
+        app_identifier="RobustToolbox",
+        local_unique_id=1,
+        remote_unique_id=2,
+    )
+    payload = bytes((3, 42, 0, 0, 0))
+
+    async def send():
+        assert await session.send_unreliable(payload) == 0
+        assert await session.send_unreliable(payload) == 1
+
+    asyncio.run(send())
+    assert len(transport.sent) == 2
+    first_packet, first_address = transport.sent[0]
+    second_packet, second_address = transport.sent[1]
+    assert first_address == second_address == remote
+    [first] = decode_lidgren_datagram(first_packet)
+    [second] = decode_lidgren_datagram(second_packet)
+    assert first.message_type == second.message_type == 1  # NetDeliveryMethod.Unreliable
+    assert first.sequence == 0 and second.sequence == 1
+    assert first.payload == second.payload == payload
+    session.close()

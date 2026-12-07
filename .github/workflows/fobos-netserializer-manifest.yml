@@ -1,0 +1,147 @@
+name: Fobos NetSerializer manifest
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/fobos-netserializer-manifest.yml"
+      - "tools/FobosTypeMapDump/**"
+      - "ss14_entities.py"
+      - "ss14_msg_state.py"
+      - "ss14_netserializer.py"
+      - "ss14_client.py"
+      - "tools/f1_state_probe.py"
+      - "pyproject.toml"
+      - "tests/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fobos-netserializer-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out ss14-bot PR branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check out pinned Fobos source and submodule gitlink
+        uses: actions/checkout@v4
+        with:
+          repository: dead-space-server/dead-space-14
+          ref: 6bc1d4c1476ff80aea62ad6a4e483c87de2896a4
+          path: fobos
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Verify source pins
+        shell: bash
+        run: |
+          test "$(git -C fobos rev-parse HEAD)" = "6bc1d4c1476ff80aea62ad6a4e483c87de2896a4"
+          test "$(git -C fobos/RobustToolbox rev-parse HEAD)" = "26575cdb37178f55f33ac40e277770e3c0e9784b"
+          echo "Fobos content commit: $(git -C fobos rev-parse HEAD)"
+          echo "RobustToolbox gitlink: $(git -C fobos/RobustToolbox rev-parse HEAD)"
+
+      - name: Install .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install Python test dependencies
+        run: python -m pip install ".[test,compression,crypto,transfer]"
+
+      - name: Run Python tests
+        run: python -m pytest -q
+
+      - name: Compile live F1 diagnostic probe
+        run: python -m py_compile tools/f1_state_probe.py
+
+      - name: Build exact Fobos server assemblies
+        run: dotnet build fobos/Content.Server/Content.Server.csproj --configuration Release --verbosity minimal
+
+      - name: Generate the type map and schema
+        run: |
+          dotnet run --project tools/FobosTypeMapDump/FobosTypeMapDump.csproj --configuration Release -- \
+            --assembly-dir fobos/bin/Content.Server \
+            --content-commit 6bc1d4c1476ff80aea62ad6a4e483c87de2896a4 \
+            --robusttoolbox-commit 26575cdb37178f55f33ac40e277770e3c0e9784b \
+            --output data/fobos/netserializer-map.json
+
+      - name: Validate generated manifest with the Python decoder
+        run: |
+          python - <<'PY'
+          from ss14_netserializer import (
+              NetSerializerGameStateDecoder,
+              NetSerializerManifest,
+              GAME_STATE_TYPE,
+          )
+          from ss14_wire import BitWriter
+
+          manifest = NetSerializerManifest.load("data/fobos/netserializer-map.json")
+          game_state = manifest.schema_for(GAME_STATE_TYPE)
+          entity_state = manifest.schema_for("Robust.Shared.GameObjects.EntityState")
+          assert len(manifest.types_by_id) == 4527, len(manifest.types_by_id)
+          assert len(manifest.raw["rootTypes"]) == 3466, len(manifest.raw["rootTypes"])
+          assert len(game_state["fields"]) == 7, game_state["fields"]
+          assert manifest.serializer_sha256 == "362DCA851B491CEE585DCE813CAB45858A158DCFA22368B760AA28366847F00A"
+
+          # Decode a byte fixture using IDs from the exact generated content+engine map.
+          writer = BitWriter()
+          writer.write_varuint32(1)  # empty EntityDeletions
+          writer.write_varuint32(2)  # one EntityState
+          writer.write_varuint32(entity_state["id"])  # real polymorphic type ID
+          writer.write_varuint32(1)  # empty ComponentChanges
+          writer.write_varuint32(100)  # EntityLastModified.Value
+          writer.write_varuint32(0)  # null NetComponents HashSet
+          writer.write_varint32(77)  # NetEntity.Id
+          writer.write_bytes(b"\x01")  # ForceSendReliably
+          writer.write_varuint32(0)  # FromSequence.Value
+          writer.write_varuint32(10)  # LastProcessedInput
+          writer.write_varuint32(1)  # empty PlayerStates
+          writer.write_varuint32(101)  # ToSequence.Value
+          decoded = NetSerializerGameStateDecoder(manifest).decode_game_state(writer.finish())
+          assert decoded.entity_states[0].net_entity.id == 77
+          assert decoded.entity_states[0].entity_last_modified_tick == 100
+          assert decoded.force_send_reliably and decoded.to_sequence == 101
+          print(f"Validated {len(manifest.types_by_id)} type IDs; GameState ID={game_state['id']}; EntityState ID={entity_state['id']}; SHA256={manifest.serializer_sha256}")
+          PY
+
+      - name: Upload generated manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: fobos-netserializer-map
+          path: data/fobos/netserializer-map.json
+          if-no-files-found: error
+
+      - name: Commit generated map to this PR
+        if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          TARGET_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp data/fobos/netserializer-map.json /tmp/netserializer-map.json
+          for attempt in 1 2 3; do
+            git fetch origin "${TARGET_BRANCH}"
+            git reset --hard FETCH_HEAD
+            mkdir -p data/fobos
+            cp /tmp/netserializer-map.json data/fobos/netserializer-map.json
+            git add data/fobos/netserializer-map.json
+            if git diff --cached --quiet; then
+              echo "Manifest is unchanged"
+              exit 0
+            fi
+            git commit -m "Add Fobos NetSerializer type map"
+            if git push origin "HEAD:${TARGET_BRANCH}"; then
+              exit 0
+            fi
+            echo "Branch moved during push; retrying from its latest head (attempt ${attempt})"
+          done
+          echo "Could not push generated manifest after three attempts"
+          exit 1

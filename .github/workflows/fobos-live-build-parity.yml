@@ -1,0 +1,111 @@
+name: Fobos advertised F1 build parity
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/fobos-live-build-parity.yml"
+      - "data/fobos/netserializer-map.json"
+      - "tools/FobosTypeMapDump/**"
+      - "ss14_netserializer.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-live-advertised-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out ss14-bot PR branch
+        uses: actions/checkout@v4
+
+      - name: Check out the publicly advertised F1 content build
+        uses: actions/checkout@v4
+        with:
+          repository: dead-space-server/dead-space-14
+          ref: 3d26a38abfc14a89caab00439c42f41cd84e9359
+          path: fobos
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Verify the advertised build and engine pins
+        shell: bash
+        run: |
+          test "$(git -C fobos rev-parse HEAD)" = "3d26a38abfc14a89caab00439c42f41cd84e9359"
+          test "$(git -C fobos/RobustToolbox rev-parse HEAD)" = "26575cdb37178f55f33ac40e277770e3c0e9784b"
+          echo "F1 advertised content build: $(git -C fobos rev-parse HEAD)"
+          echo "RobustToolbox gitlink: $(git -C fobos/RobustToolbox rev-parse HEAD)"
+
+      - name: Install .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build the publicly advertised F1 Content.Server
+        run: dotnet build fobos/Content.Server/Content.Server.csproj --configuration Release --verbosity minimal
+
+      - name: Generate the advertised build type map
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/fobos-live-build"
+          dotnet run --project tools/FobosTypeMapDump/FobosTypeMapDump.csproj --configuration Release -- \
+            --assembly-dir fobos/bin/Content.Server \
+            --content-commit 3d26a38abfc14a89caab00439c42f41cd84e9359 \
+            --robusttoolbox-commit 26575cdb37178f55f33ac40e277770e3c0e9784b \
+            --output "$RUNNER_TEMP/fobos-live-build/netserializer-map.json"
+
+      - name: Upload advertised build manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: fobos-live-advertised-build-map
+          path: ${{ runner.temp }}/fobos-live-build/netserializer-map.json
+          if-no-files-found: error
+
+      - name: Compare advertised build with the checked-in manifest
+        run: |
+          python - <<'PY'
+          from ss14_netserializer import NetSerializerManifest
+
+          checked_in = NetSerializerManifest.load("data/fobos/netserializer-map.json")
+          import os
+
+          advertised = NetSerializerManifest.load(
+              os.path.join(
+                  os.environ["RUNNER_TEMP"],
+                  "fobos-live-build",
+                  "netserializer-map.json",
+              ),
+              require_fobos_pin=False,
+          )
+
+          checked_target = checked_in.target
+          advertised_target = advertised.target
+          expected_robust = "26575cdb37178f55f33ac40e277770e3c0e9784b"
+          expected_netserializer = "1.1.1"
+          if advertised_target.get("robustToolboxCommit") != expected_robust:
+              raise SystemExit(
+                  "Advertised build uses an unexpected RobustToolbox commit: "
+                  f"{advertised_target.get('robustToolboxCommit')!r}"
+              )
+          if advertised_target.get("netSerializerVersion") != expected_netserializer:
+              raise SystemExit(
+                  "Advertised build uses an unexpected NetSerializer version: "
+                  f"{advertised_target.get('netSerializerVersion')!r}"
+              )
+
+          print(f"Checked-in content commit: {checked_target['contentCommit']}", flush=True)
+          print(f"Advertised F1 content commit: {advertised_target['contentCommit']}", flush=True)
+          print(f"Checked-in root types: {len(checked_in.raw['rootTypes'])}", flush=True)
+          print(f"Advertised root types: {len(advertised.raw['rootTypes'])}", flush=True)
+          print(f"Checked-in serializer hash: {checked_in.serializer_sha256}", flush=True)
+          print(f"Advertised serializer hash: {advertised.serializer_sha256}", flush=True)
+
+          if checked_in.serializer_sha256 != advertised.serializer_sha256:
+              raise SystemExit(
+                  "Serializer hash differs between the checked-in manifest and the "
+                  "publicly advertised F1 build. The checked-in map is not source-parity "
+                  "verified for that build."
+              )
+
+          print("PASS: serializer hash matches the publicly advertised F1 content build.")
+          PY

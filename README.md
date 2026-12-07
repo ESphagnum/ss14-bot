@@ -95,9 +95,9 @@ async def main():
 asyncio.run(main())
 ```
 
-`server_info_url` нужен только в случае, если `MsgEncryptionRequest` не содержит server public key. После bootstrap запускается фоновый receive pump: события `message` и `player_list` приходят без ручного опроса. `SS14HeadlessClient.receive()` при этом возвращает следующую запись из той же очереди, `get_player_list()` отправляет запрос и дожидается ответа. `receive()` возвращает `PlayerList` для `MsgPlayerList` и низкоуровневый `NetMessage` для остальных пакетов.
+Если сервер требует HWID, для явного согласия передай `allow_hwid=True` в `SS14HeadlessClient`; по умолчанию клиент не читает и не отправляет постоянные идентификаторы. Windows-провайдер повторяет registry storage официального RobustToolbox и не читает серийные номера оборудования. `server_info_url` нужен только в случае, если `MsgEncryptionRequest` не содержит server public key. После bootstrap запускается фоновый receive pump: события `message` и `player_list` приходят без ручного опроса. `SS14HeadlessClient.receive()` при этом возвращает следующую запись из той же очереди, `get_player_list()` отправляет запрос и дожидается ответа. `receive()` возвращает `PlayerList` для `MsgPlayerList` и низкоуровневый `NetMessage` для остальных пакетов.
 
-`send_net_message(name, body, delivery=...)` отправляет сообщения, ID которых присутствует в серверной string table. Пока поддерживаются отправка через ReliableOrdered и ReliableUnordered. `send_console_command()` использует `MsgConCmd`; выполнение команды зависит от server-side permissions и политики конкретного сервера.
+`send_net_message(name, body, delivery=...)` отправляет сообщения, ID которых присутствует в серверной string table. Поддерживаются ReliableOrdered, ReliableUnordered и Unreliable; `MsgStateAck` автоматически отправляется unreliable после успешного применения каждого `MsgState`. `send_console_command()` использует `MsgConCmd`; выполнение команды зависит от server-side permissions и политики конкретного сервера.
 
 ## Transfer subsystem
 
@@ -158,6 +158,23 @@ await bot.wait_until_online(timeout=5)
 
 **Ограничение:** end-to-end подключение к публичному SS14 серверу пока не подтверждено. Текущие тесты используют локальные fake peers/sessions и проверяют отдельные протокольные этапы, сериализацию, crypto primitives и transfer bootstrap. Бот пока не управляет игровым персонажем и не притворяется, что `MsgLoginSuccess` равен `spawn`.
 
+## Диагностика живого F1 MsgState
+
+Для проверки реального игрового потока (только если сервер разрешает автоматизированных клиентов) после установки зависимостей и входа через Auth CLI:
+
+```bash
+python ss14_cli.py login --username MY_SS14_LOGIN
+python tools/f1_state_probe.py --host f1.deadspace14.net --port 1212 --username MY_SS14_LOGIN --allow-hwid
+```
+
+Утилита ждёт и декодирует три GameState, выводит sequence, число entity/component changes, состояние local player и SHA-256 локальной карты сериализатора. Этот SHA — хеш manifest клиента, **не** runtime-хеш сервера.
+
+Если сервер требует HWID, явно подтверди передачу стабильного идентификатора командой с флагом `--allow-hwid`. На Windows клиент использует ту же схему RobustToolbox: читает или создаёт случайные 32-байтовые значения `Hwid` и `Hwid2` в `HKCU\SOFTWARE\\Space Wizards\\Robust`; `Hwid2` с нулевым префиксом отправляется в Auth API, `Hwid` — в `MsgEncryptionResponse`. Это постоянные псевдонимные идентификаторы установки, а не серийные номера компонентов ПК. Без флага HWID не читается и не отправляется. Настройки сервера не меняются. Для публичного сервера запускай probe только при разрешении на автоматизированные подключения.
+
+Чтобы сохранить расшифрованные тела MsgState для локального анализа, явно добавь `--capture-dir ./private-f1-capture`. Файлы могут содержать имена игроков и другое игровое состояние: не публикуй их и передавай только после проверки/редактирования. Не передавай никому Auth session JSON или токен.
+
+Для runtime `Serializer Types Hash` нужен отдельный вывод из startup log работающего сервера; обычный клиентский handshake этот хеш не сообщает. Запроси его у администратора F1, если у тебя нет доступа к серверным логам.
+
 ## Тесты
 
 ```bash
@@ -169,6 +186,7 @@ python -m pytest -q
 - `ss14_client.py` — высокоуровневый API headless-клиента.
 - `ss14_lidgren.py` — asyncio UDP client, initial approval, reliable channels, ACK/retry, fragments.
 - `ss14_login.py` — SS14 Auth и `MsgLoginSuccess`.
+- `ss14_hwid.py` — opt-in Windows HWID provider, compatible with RobustToolbox registry values.
 - `ss14_robust.py` — string table, mapped strings, Zstd/BLAKE2b validation, transfer init.
 - `ss14_wire.py` — bit-level Lidgren/Robust primitive encoders.
 - `ss14_crypto.py`, `ss14_sodium.py` — NetEncryption и libsodium backend.
