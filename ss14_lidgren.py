@@ -87,6 +87,28 @@ class LidgrenSession:
             raise LidgrenError(item[1].decode("utf-8", errors="replace"))
         return item
 
+    async def send_unreliable(
+        self,
+        payload: bytes,
+        *,
+        encrypt: bool | None = None,
+    ) -> int:
+        """Send one unreliable, unordered user message (Lidgren type 1).
+
+        This matches RobustToolbox's default delivery for Entity-group
+        messages such as MsgStateAck. Unreliable messages have no ACK or
+        retransmission sequence; the returned value is always zero.
+        """
+        if not self.connected:
+            raise LidgrenError("Lidgren session is closed")
+        use_encryption = self.encryption is not None if encrypt is None else encrypt
+        if use_encryption and self.encryption is None:
+            raise LidgrenError("message encryption was requested before NetEncryption was configured")
+        wire_payload = self.encryption.encrypt(payload) if use_encryption else bytes(payload)
+        packet = _encode_library_frame(1, wire_payload)
+        self.send_raw_datagram(packet)
+        return 0
+
     async def send_reliable_ordered(
         self,
         payload: bytes,
