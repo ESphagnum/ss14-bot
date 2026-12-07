@@ -197,6 +197,19 @@ def test_manifest_rejects_non_fobos_content_commit():
         NetSerializerManifest.load(value)
 
 
+def test_invalid_boolean_reports_payload_offset_and_serializer_path():
+    decoder = NetSerializerGameStateDecoder(manifest())
+    payload = bytearray(encode_game_state())
+    # In this minimal GameState fixture ForceSendReliably is byte offset 8.
+    payload[8] = 0xEA
+
+    with pytest.raises(
+        NetSerializerError,
+        match=r"Invalid Boolean value 234 at payload byte offset 8.*ForceSendReliably",
+    ):
+        decoder.decode_game_state(bytes(payload))
+
+
 def test_unknown_polymorphic_type_id_fails_closed():
     decoder = NetSerializerGameStateDecoder(manifest())
     body = bytearray(encode_game_state())

@@ -285,6 +285,7 @@ class SS14HeadlessClient:
     async def _receive_loop(self) -> None:
         assert self.session is not None and self.bootstrap is not None
         while self.connected:
+            message: NetMessage | None = None
             try:
                 message = await self.bootstrap.receive_net_message(self.session)
                 if message.name == "MsgPlayerList":
@@ -322,6 +323,15 @@ class SS14HeadlessClient:
                 raise
             except Exception as exc:
                 if self.connected:
+                    await self.emit(
+                        "error",
+                        error=exc,
+                        phase="receive_loop",
+                        message_name=message.name if message is not None else None,
+                        message_type=message.message_type if message is not None else None,
+                        message_id=message.message_id if message is not None else None,
+                        message_body_bytes=len(message.body) if message is not None else None,
+                    )
                     self.connected = False
                     await self.emit("disconnect", reason=str(exc))
                     await self._receive_queue.put(None)

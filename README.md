@@ -154,7 +154,7 @@ await bot.wait_until_online(timeout=5)
 5. Полная совместимость Lidgren: reliable-sequenced, outbound fragmentation, resend windows, ACK batching, RTT и MTU discovery.
 6. Интеграционные тесты на собственном выделенном сервере и проверка совместимости с конкретной версией движка.
 
-**Ограничение:** end-to-end подключение к публичному SS14 серверу пока не подтверждено. Текущие тесты используют локальные fake peers/sessions и проверяют отдельные протокольные этапы, сериализацию, crypto primitives и transfer bootstrap. Бот пока не управляет игровым персонажем и не притворяется, что `MsgLoginSuccess` равен `spawn`.
+**Ограничение:** end-to-end подключение к публичному SS14 серверу пока не подтверждено. Автоматические тесты используют локальные fake peers/sessions и проверяют отдельные протокольные этапы, сериализацию, crypto primitives и transfer bootstrap. Отдельная live smoke-проверка на разрешённом локальном сервере зафиксирована в [отчёте](docs/f1-live-probe-2026-12-07.md): она подтверждает транспорт, Auth, mapped-string bootstrap и ответ `MsgPlayerList`, но не успешное декодирование `MsgState` или `spawn`. Бот пока не управляет игровым персонажем и не приравнивает `MsgLoginSuccess` к `spawn`.
 
 ## Диагностика живого F1 lifecycle и MsgState
 

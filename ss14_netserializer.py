@@ -11,9 +11,10 @@ import json
 import math
 import struct
 from dataclasses import dataclass
+from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterator, Mapping, Sequence
 from uuid import UUID
 
 from ss14_entities import (
@@ -173,6 +174,7 @@ class _Reader:
         self.max_depth = max_depth
         self.max_string_bytes = max_string_bytes
         self.depth = 0
+        self.path: list[str] = []
 
     def _read(self, size: int) -> bytes:
         if size < 0 or self.offset + size > len(self.data):
@@ -180,6 +182,14 @@ class _Reader:
         start = self.offset
         self.offset += size
         return self.data[start:self.offset].tobytes()
+
+    @contextmanager
+    def _at(self, label: str) -> Iterator[None]:
+        self.path.append(label)
+        try:
+            yield
+        finally:
+            self.path.pop()
 
     def read_varuint32(self) -> int:
         result = 0
@@ -284,10 +294,14 @@ class _Reader:
             schema = self.manifest.types_by_id.get(type_id)
             if schema is None:
                 raise NetSerializerError(f"Unknown NetSerializer type ID {type_id}")
-            return self.read_body(schema)
+        else:
+            schema = self.manifest.schema_for(type_name)
+        return self._read_schema(schema)
 
-        schema = self.manifest.schema_for(type_name)
-        return self.read_body(schema)
+    def _read_schema(self, schema: Mapping[str, Any]) -> Any:
+        type_name = str(schema.get("fullName") or "<unknown type>")
+        with self._at(type_name):
+            return self.read_body(schema)
 
     def read_body(self, schema: Mapping[str, Any]) -> Any:
         self.depth += 1
@@ -380,9 +394,14 @@ class _Reader:
 
     def _read_primitive(self, full_name: str) -> Any:
         if full_name == "System.Boolean":
+            value_offset = self.offset
             value = self._read(1)[0]
             if value not in (0, 1):
-                raise NetSerializerError(f"Invalid Boolean value {value}")
+                path = " -> ".join(self.path) or "<root>"
+                raise NetSerializerError(
+                    f"Invalid Boolean value {value} at payload byte offset "
+                    f"{value_offset} (0x{value_offset:X}); serializer path: {path}"
+                )
             return bool(value)
         if full_name == "System.Byte":
             return self._read(1)[0]
@@ -472,7 +491,11 @@ class _Reader:
             return None
         element_type = schema.get("elementType")
         direct = self._schema_element_direct(element_type)
-        return [self.read_typed(str(element_type), direct=direct) for _ in range(count)]
+        result = []
+        for index in range(count):
+            with self._at(f"[{index}]"):
+                result.append(self.read_typed(str(element_type), direct=direct))
+        return result
 
     def _read_list(self, schema: Mapping[str, Any]) -> list[Any] | None:
         count = self._collection_count(self.read_uint32())
@@ -480,7 +503,11 @@ class _Reader:
             return None
         element_type = schema.get("elementType")
         direct = self._schema_element_direct(element_type)
-        return [self.read_typed(str(element_type), direct=direct) for _ in range(count)]
+        result = []
+        for index in range(count):
+            with self._at(f"[{index}]"):
+                result.append(self.read_typed(str(element_type), direct=direct))
+        return result
 
     def _read_wrapped_array(self, schema: Mapping[str, Any]) -> list[Any] | None:
         subtypes = schema.get("subtypes") or []
@@ -496,7 +523,10 @@ class _Reader:
             field_type = field.get("type")
             if not isinstance(field_name, str) or not isinstance(field_type, str):
                 raise NetSerializerError(f"Invalid field descriptor in {schema.get('fullName')}")
-            result[field_name] = self.read_typed(field_type, direct=bool(field.get("direct")))
+            with self._at(field_name):
+                result[field_name] = self.read_typed(
+                    field_type, direct=bool(field.get("direct"))
+                )
         return result
 
     def _read_component_delta(self, schema: Mapping[str, Any]) -> dict[str, Any]:
@@ -514,9 +544,11 @@ class _Reader:
             field_type = field.get("type")
             if not isinstance(field_type, str):
                 raise NetSerializerError("Invalid delta field type")
-            result[str(field.get("name"))] = self.read_typed(
-                field_type, direct=bool(field.get("direct"))
-            )
+            field_name = str(field.get("name"))
+            with self._at(field_name):
+                result[field_name] = self.read_typed(
+                    field_type, direct=bool(field.get("direct"))
+                )
         return result
 
     def _read_bit_array(self) -> dict[str, Any]:

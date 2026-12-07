@@ -236,7 +236,11 @@ async def run(args: argparse.Namespace) -> int:
                     "client_error": {
                         "error_type": type(error).__name__,
                         "detail": str(error),
-                        "phase": current_stage,
+                        "phase": details.get("phase", current_stage),
+                        "message_name": details.get("message_name"),
+                        "message_type": details.get("message_type"),
+                        "message_id": details.get("message_id"),
+                        "message_body_bytes": details.get("message_body_bytes"),
                     }
                 },
                 ensure_ascii=False,

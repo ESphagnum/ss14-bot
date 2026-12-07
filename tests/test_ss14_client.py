@@ -188,3 +188,44 @@ async def test_game_state_event_pump_sends_unreliable_state_ack():
             await bot._receive_task
         bot._receive_task = None
 
+
+
+
+@pytest.mark.asyncio
+async def test_receive_loop_emits_error_context_when_message_decode_fails():
+    from ss14_robust import NetMessage
+
+    class BrokenDecoder:
+        def decode_msg_state(self, _body):
+            raise ValueError("Invalid Boolean value 234")
+
+    bot = SS14HeadlessClient(AuthCredentials(token="token", user_id="u"))
+    bot.session = FakeSession()
+    bootstrap = FakeReceivingBootstrap()
+    bot.bootstrap = bootstrap
+    bot.state_decoder = BrokenDecoder()
+    bot.connected = True
+
+    loop = asyncio.get_running_loop()
+    error_future = loop.create_future()
+
+    def on_error(**data):
+        if not error_future.done():
+            error_future.set_result(data)
+
+    bot.on("error", on_error)
+    await bootstrap.messages.put(NetMessage(1, 7, "MsgState", b"fixture"))
+    bot._receive_task = asyncio.create_task(bot._receive_loop())
+
+    try:
+        error = await asyncio.wait_for(error_future, 1)
+        await asyncio.wait_for(bot._receive_task, 1)
+        assert error["phase"] == "receive_loop"
+        assert error["message_name"] == "MsgState"
+        assert error["message_type"] == 1
+        assert error["message_id"] == 7
+        assert error["message_body_bytes"] == len(b"fixture")
+        assert "Invalid Boolean value 234" in str(error["error"])
+        assert bot.connected is False
+    finally:
+        bot._receive_task = None
