@@ -178,14 +178,17 @@ def test_send_unreliable_uses_lidgren_unreliable_user_frame():
     payload = bytes((3, 42, 0, 0, 0))
 
     async def send():
-        result = await session.send_unreliable(payload)
-        assert result == 0
+        assert await session.send_unreliable(payload) == 0
+        assert await session.send_unreliable(payload) == 1
 
     asyncio.run(send())
-    assert len(transport.sent) == 1
-    packet, address = transport.sent[0]
-    assert address == remote
-    [message] = decode_lidgren_datagram(packet)
-    assert message.message_type == 1  # NetDeliveryMethod.Unreliable
-    assert message.payload == payload
+    assert len(transport.sent) == 2
+    first_packet, first_address = transport.sent[0]
+    second_packet, second_address = transport.sent[1]
+    assert first_address == second_address == remote
+    [first] = decode_lidgren_datagram(first_packet)
+    [second] = decode_lidgren_datagram(second_packet)
+    assert first.message_type == second.message_type == 1  # NetDeliveryMethod.Unreliable
+    assert first.sequence == 0 and second.sequence == 1
+    assert first.payload == second.payload == payload
     session.close()
