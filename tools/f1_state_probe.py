@@ -55,6 +55,7 @@ async def run(args: argparse.Namespace) -> int:
         credentials,
         cache_dir=args.cache_dir,
         netserializer_manifest=args.manifest,
+        allow_hwid=args.allow_hwid,
     )
     states: asyncio.Queue[dict] = asyncio.Queue()
     capture_dir = Path(args.capture_dir).expanduser() if args.capture_dir else None
@@ -106,13 +107,21 @@ async def run(args: argparse.Namespace) -> int:
 
             if "hwid" in detail.lower():
                 print(json.dumps({
-                    "connect_error": "server_requires_hwid",
+                    "connect_error": (
+                        "hwid_consent_required" if not args.allow_hwid
+                        else "hwid_rejected_by_server_or_auth"
+                    ),
                     "detail": detail,
                     "action": (
-                        "For a server you administer locally, set hwid = false "
-                        "under the existing [net] section of server_config.toml "
-                        "and restart it. For a public server, use its approved "
-                        "client or ask its administrator; do not spoof a device ID."
+                        "Rerun with --allow-hwid to share the same persistent "
+                        "RobustToolbox-compatible identifiers as the official "
+                        "Windows client. They are stored under the current user's "
+                        "HKCU\\SOFTWARE\\Space Wizards\\Robust registry key; "
+                        "no hardware serial numbers are read."
+                        if not args.allow_hwid else
+                        "The server or Auth service rejected the supplied HWID. "
+                        "Do not spoof identifiers or change server policy; check "
+                        "whether this account and diagnostic client are permitted."
                     ),
                 }, ensure_ascii=False), flush=True)
                 return 3
@@ -147,6 +156,7 @@ def main() -> int:
     parser.add_argument("--host", required=True, help="Server hostname")
     parser.add_argument("--port", type=int, default=1212)
     parser.add_argument("--username", required=True, help="SS14 account username")
+    parser.add_argument("--allow-hwid", action="store_true", help="explicitly share persistent RobustToolbox-compatible HWID identifiers when requested by the server")
     parser.add_argument("--session", help="Auth session JSON; defaults to the CLI session")
     parser.add_argument("--server-info-url", help="Optional server HTTP base URL used for auth public-key lookup")
     parser.add_argument("--manifest", default=str(ROOT / "data/fobos/netserializer-map.json"))
