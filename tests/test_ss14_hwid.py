@@ -42,4 +42,4 @@ def test_windows_hwid_matches_robust_registry_layout(monkeypatch):
     assert values["Hwid"] == b"L" * 32
     assert values["Hwid2"] == b"M" * 32
     assert first.legacy == second.legacy == b"L" * 32
-    assert first.modern == second.modern == b"\\x00" + b"M" * 32
+    assert first.modern == second.modern == b"\x00" + b"M" * 32
