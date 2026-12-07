@@ -12,6 +12,7 @@ from ss14_client import (
     encode_console_command,
 )
 from ss14_login import AuthCredentials
+from ss14_entities import EntityState, GameState
 from ss14_robust import RobustStringTable
 from ss14_wire import BitWriter, WireError
 
@@ -50,6 +51,7 @@ class FakeSession:
     def __init__(self):
         self.unordered = []
         self.ordered = []
+        self.unreliable = []
 
     async def send_reliable_unordered(self, payload):
         self.unordered.append(bytes(payload))
@@ -59,6 +61,10 @@ class FakeSession:
         self.ordered.append(bytes(payload))
         return len(self.ordered) - 1
 
+    async def send_unreliable(self, payload):
+        self.unreliable.append(bytes(payload))
+        return 0
+
 
 class FakeBootstrap:
     def __init__(self):
@@ -66,6 +72,7 @@ class FakeBootstrap:
         self.string_table.update([
             (1, "MsgPlayerListReq"),
             (2, "MsgConCmd"),
+            (3, "MsgStateAck"),
         ])
 
 
@@ -82,6 +89,8 @@ async def test_headless_client_sends_player_list_and_console_command():
 
     assert session.unordered[0] == b"\x01"  # MsgPlayerListReq, empty body
     assert session.unordered[1] == b"\x02\x06status"  # MsgConCmd + Lidgren string
+    await bot.send_net_message("MsgStateAck", struct.pack("<I", 9), delivery="unreliable")
+    assert session.unreliable == [b"\\x03" + struct.pack("<I", 9)]
 
 
 class FakeReceivingBootstrap(FakeBootstrap):
@@ -144,3 +153,38 @@ async def test_get_player_list_requests_and_returns_decoded_response():
     result = await bot.get_player_list(timeout=1)
     assert result == expected
     assert session.unordered == [b"\x01"]
+
+@pytest.mark.asyncio
+async def test_game_state_event_pump_sends_unreliable_state_ack():
+    from ss14_robust import NetMessage
+
+    class Decoder:
+        def decode_msg_state(self, _body):
+            return GameState(0, 42, entity_states=(EntityState(7),))
+
+    bot = SS14HeadlessClient(AuthCredentials(token="token", user_id="u"))
+    session = FakeSession()
+    bootstrap = FakeReceivingBootstrap()
+    bot.session = session
+    bot.bootstrap = bootstrap
+    bot.state_decoder = Decoder()
+    bot.connected = True
+
+    loop = asyncio.get_running_loop()
+    received = loop.create_future()
+    bot.on("game_state", lambda **data: received.set_result(data["state"]))
+
+    await bootstrap.messages.put(NetMessage(1, 0, "MsgState", b"fixture"))
+    bot._receive_task = asyncio.create_task(bot._receive_loop())
+    try:
+        state = await asyncio.wait_for(received, 1)
+        assert state.to_sequence == 42
+        assert session.unreliable == [b"\\x03" + struct.pack("<I", 42)]
+        assert bot.entity_world.sequence == 42
+    finally:
+        bot.connected = False
+        bot._receive_task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await bot._receive_task
+        bot._receive_task = None
+\n
