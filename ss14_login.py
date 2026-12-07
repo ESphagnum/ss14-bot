@@ -31,6 +31,7 @@ from ss14_wire import (
     encode_msg_login_start_payload,
 )
 from ss14_lidgren import LidgrenError, LidgrenSession
+from ss14_hwid import HWIDError, get_robust_hwid
 
 DEFAULT_AUTH_URL = "https://auth.spacestation14.com"
 
@@ -130,9 +131,20 @@ def _get_server_public_key(server_info_url: str, timeout: float) -> bytes:
     return key
 
 
-def _register_join_hash(credentials: AuthCredentials, digest: bytes, timeout: float) -> None:
+def _register_join_hash(
+    credentials: AuthCredentials,
+    digest: bytes,
+    timeout: float,
+    modern_hwid: bytes | None = None,
+) -> None:
     url = credentials.auth_url.rstrip("/") + "/api/session/join"
-    payload = {"hash": base64.b64encode(digest).decode("ascii"), "hwid": None}
+    payload = {
+        "hash": base64.b64encode(digest).decode("ascii"),
+        "hwid": (
+            base64.b64encode(modern_hwid).decode("ascii")
+            if modern_hwid is not None else None
+        ),
+    }
     status, data = _http_json(
         "POST", url, payload=payload,
         headers={"Authorization": f"SS14Auth {credentials.token}"}, timeout=timeout,
@@ -158,6 +170,7 @@ class RobustLoginClient:
         username: str,
         *,
         server_info_url: str | None = None,
+        allow_hwid: bool = False,
     ) -> RobustLoginResult:
         if not username:
             raise ValueError("username is required")
@@ -185,13 +198,38 @@ class RobustLoginClient:
             if len(server_public_key) != 32:
                 raise RobustLoginError("The challenge server public key is not 32 bytes")
 
+            legacy_hwid = b""
+            modern_hwid: bytes | None = None
+            if want_hwid:
+                if not allow_hwid:
+                    raise RobustLoginError(
+                        "Server requires HWID identifiers. Explicitly enable HWID sharing "
+                        "with allow_hwid=True (or the diagnostic probe's --allow-hwid flag)."
+                    )
+                try:
+                    hwid = get_robust_hwid()
+                except HWIDError as exc:
+                    raise RobustLoginError(f"Cannot provide the requested HWID: {exc}") from exc
+                legacy_hwid = hwid.legacy
+                modern_hwid = hwid.modern
+
             shared_secret = os.urandom(32)
             auth_hash = make_auth_hash(shared_secret, server_public_key)
             sealed_data = seal_auth_material(shared_secret, verify_token, server_public_key)
-            response_body = build_msg_encryption_response(credentials.user_id, sealed_data)
+            response_body = build_msg_encryption_response(
+                credentials.user_id,
+                sealed_data,
+                legacy_hwid=legacy_hwid,
+            )
 
             # Complete the Auth API round-trip without blocking the asyncio loop.
-            await asyncio.to_thread(_register_join_hash, credentials, auth_hash, self.timeout)
+            await asyncio.to_thread(
+                _register_join_hash,
+                credentials,
+                auth_hash,
+                self.timeout,
+                modern_hwid,
+            )
 
             encryption = NetEncryption(shared_secret, is_server=False)
             # Enable inbound decryption before the response is sent: the server
