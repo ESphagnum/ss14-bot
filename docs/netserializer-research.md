@@ -131,6 +131,12 @@ workflow checks the two git SHAs before building the pinned content source and
 generating `data/fobos/netserializer-map.json`. The generated file records
 the serializer SHA and assembly set.
 
+Primitive booleans are one byte in the pinned NetSerializer implementation.
+Its `ReadPrimitive(Stream, out bool)` assigns `b != 0`, so **all non-zero
+bytes decode as true**; it does not reject values above 1. The Python decoder
+must preserve that behavior (including values such as `0xEA`) rather than
+treating them as malformed.
+
 The Python reader is fail-closed. It rejects unknown type IDs, missing mapped
 strings, unsupported serializer kinds, excessive collection lengths, and
 trailing bytes. NetSerializer object values have no generic enclosing length,

@@ -197,6 +197,17 @@ def test_manifest_rejects_non_fobos_content_commit():
         NetSerializerManifest.load(value)
 
 
+@pytest.mark.parametrize("wire_value", [0, 1, 2, 234, 255])
+def test_boolean_uses_netserializer_nonzero_is_true_semantics(wire_value):
+    decoder = NetSerializerGameStateDecoder(manifest())
+    payload = bytearray(encode_game_state())
+    # In this minimal GameState fixture ForceSendReliably is byte offset 8.
+    payload[8] = wire_value
+
+    state = decoder.decode_game_state(bytes(payload))
+    assert state.force_send_reliably is (wire_value != 0)
+
+
 def test_unknown_polymorphic_type_id_fails_closed():
     decoder = NetSerializerGameStateDecoder(manifest())
     body = bytearray(encode_game_state())

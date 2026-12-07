@@ -14,7 +14,7 @@ Headless Python-клиент для Space Station 14 с API в духе Mineflay
 - Transfer-init handshake: ACK через Lidgren, если HTTP transfer отключён; открытие WebSocket с `RT-Key` и `RT-UserId`, если сервер предлагает HTTP transfer.
 - Высокоуровневый `SS14HeadlessClient`: события, player-list request/decoder, console command sender, отправка зарегистрированных Robust net messages.
 
-Текущая готовность `connected` означает, что прошли Auth/login, string serializer handshake и transfer initialization. Это **не** означает, что игровой персонаж уже появился в раунде.
+Текущая готовность `connected` означает, что прошли Auth/login, mapped-string handshake и транспортная инициализация transfer. Это **не** означает, что скачаны game resources/prototypes или что сервер перевёл сессию в `InGame`.
 
 ## Установка
 
@@ -109,7 +109,7 @@ asyncio.run(main())
 frame = await bot.receive_transfer_frame(timeout=10)
 ```
 
-Внутренний Robust transfer envelope, потоки файлов, скачивание ресурсов и распаковка client resources пока не реализованы. Поэтому наличие WebSocket соединения не означает, что клиент загрузил prototypes или ресурсы игры.
+Внутренний Robust transfer envelope, потоки файлов, регистрация resource-transfer keys, скачивание ресурсов и распаковка client resources пока не реализованы. Поэтому `connected` подтверждает только transport/bootstrap этап, но не resource loading и не завершение начальной инициализации игровой сессии.
 
 ## Пример низкоуровневого Lidgren API
 
@@ -148,28 +148,30 @@ await bot.wait_until_online(timeout=5)
 ## Что ещё необходимо для настоящего Mineflayer-подобного бота
 
 1. Полный Robust transfer envelope, chunked streams и загрузка ресурсов/prototypes.
-2. NetSerializer type map и сериализация versioned content types.
-3. `MsgState` / GameState deserialization, NetEntity/component registry и entity deltas.
-4. Определение локального player entity и событие `spawn`.
-5. Клиентские input messages: движение, направление, hands, interact, use item.
-6. Content-specific chat message serialization и отправка игрового чата.
-7. Полная совместимость Lidgren: reliable-sequenced, outbound fragmentation, resend windows, ACK batching, RTT и MTU discovery.
-8. Интеграционные тесты на собственном выделенном сервере и проверка совместимости с конкретной версией движка.
+2. Определение локального player entity и событие `spawn`.
+3. Клиентские input messages: движение, направление, hands, interact, use item.
+4. Content-specific chat message serialization и отправка игрового чата.
+5. Полная совместимость Lidgren: reliable-sequenced, outbound fragmentation, resend windows, ACK batching, RTT и MTU discovery.
+6. Интеграционные тесты на собственном выделенном сервере и проверка совместимости с конкретной версией движка.
 
-**Ограничение:** end-to-end подключение к публичному SS14 серверу пока не подтверждено. Текущие тесты используют локальные fake peers/sessions и проверяют отдельные протокольные этапы, сериализацию, crypto primitives и transfer bootstrap. Бот пока не управляет игровым персонажем и не притворяется, что `MsgLoginSuccess` равен `spawn`.
+**Ограничение:** end-to-end подключение к публичному SS14 серверу пока не подтверждено. Автоматические тесты используют локальные fake peers/sessions и проверяют отдельные протокольные этапы, сериализацию, crypto primitives и transfer bootstrap. Отдельная live smoke-проверка на разрешённом локальном сервере зафиксирована в [отчёте](docs/f1-live-probe-2026-12-07.md): она подтверждает транспорт, Auth, mapped-string bootstrap и ответ `MsgPlayerList`, но не успешное декодирование `MsgState` или `spawn`. Бот пока не управляет игровым персонажем и не приравнивает `MsgLoginSuccess` к `spawn`.
 
-## Диагностика живого F1 MsgState
+## Диагностика живого F1 lifecycle и MsgState
 
 Для проверки реального игрового потока (только если сервер разрешает автоматизированных клиентов) после установки зависимостей и входа через Auth CLI:
 
 ```bash
 python ss14_cli.py login --username MY_SS14_LOGIN
-python tools/f1_state_probe.py --host f1.deadspace14.net --port 1212 --username MY_SS14_LOGIN --allow-hwid
+python tools/f1_state_probe.py --host f1.deadspace14.net --port 1212 --username MY_SS14_LOGIN --allow-hwid --timeout 90 --poll-interval 2
 ```
 
-Утилита ждёт и декодирует три GameState, выводит sequence, число entity/component changes, состояние local player и SHA-256 локальной карты сериализатора. Этот SHA — хеш manifest клиента, **не** runtime-хеш сервера.
+Probe печатает JSON-события жизненного цикла: UDP/Lidgren connect, Auth, ожидание завершения текущего Robust bootstrap, transfer transport, ответы `MsgPlayerList`, статус текущей сессии и получение/decode/apply `MsgState`. Он периодически запрашивает список игроков и считает переход подтверждённым только когда запись собственного пользователя в `MsgPlayerList` имеет статус `InGame`. В pinned RobustToolbox `SessionStatus` значения таковы: `Zombie=0`, `Connecting=1`, `Connected=2`, `InGame=3`, `Disconnected=4`.
 
-Если сервер требует HWID, явно подтверди передачу стабильного идентификатора командой с флагом `--allow-hwid`. На Windows клиент использует ту же схему RobustToolbox: читает или создаёт случайные 32-байтовые значения `Hwid` и `Hwid2` в `HKCU\SOFTWARE\\Space Wizards\\Robust`; `Hwid2` с нулевым префиксом отправляется в Auth API, `Hwid` — в `MsgEncryptionResponse`. Это постоянные псевдонимные идентификаторы установки, а не серийные номера компонентов ПК. Без флага HWID не читается и не отправляется. Настройки сервера не меняются. Для публичного сервера запускай probe только при разрешении на автоматизированные подключения.
+Причины завершения разделены по этапам, в частности: `msg_player_list_timeout`, `player_list_request_or_decode_error`, `local_session_not_found_in_player_list`, `session_not_in_game`, `ingame_but_no_msg_state`, `msg_state_decoder_unavailable` и `msg_state_decode_apply_or_ack_failed`. Последний код намеренно включает путь decode/apply/ACK: текущий receive pump сообщает `game_state` после отправки ACK, поэтому отсутствие этого события не позволяет приписать отказ только декодеру.
+
+В выводе `resource_loading=not_implemented` означает, что transfer websocket/Lidgren transport ещё не читает Robust chunked transfer envelope и не загружает resources/prototypes. Probe не выдаёт handshake за полноценную загрузку ресурсов.
+
+Если сервер требует HWID, явно подтверди передачу стабильного идентификатора командой с флагом `--allow-hwid`. На Windows клиент использует ту же схему RobustToolbox: читает или создаёт случайные 32-байтовые значения `Hwid` и `Hwid2` в `HKCU\SOFTWARE\Space Wizards\Robust`; `Hwid2` с нулевым префиксом отправляется в Auth API, `Hwid` — в `MsgEncryptionResponse`. Это постоянные псевдонимные идентификаторы установки, а не серийные номера компонентов ПК. Без флага HWID не читается и не отправляется. Настройки сервера не меняются. Для публичного сервера запускай probe только при разрешении на автоматизированные подключения.
 
 Чтобы сохранить расшифрованные тела MsgState для локального анализа, явно добавь `--capture-dir ./private-f1-capture`. Файлы могут содержать имена игроков и другое игровое состояние: не публикуй их и передавай только после проверки/редактирования. Не передавай никому Auth session JSON или токен.
 
