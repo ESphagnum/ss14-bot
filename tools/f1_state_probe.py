@@ -358,6 +358,7 @@ async def run(args: argparse.Namespace) -> int:
         player_list_deadline = loop.time() + args.timeout
         player_list_attempt = 0
         local_entry: PlayerEntry | None = None
+        player_list_received = False
 
         while loop.time() < player_list_deadline:
             player_list_attempt += 1
@@ -388,6 +389,7 @@ async def run(args: argparse.Namespace) -> int:
                 )
                 return 4
 
+            player_list_received = True
             local_entry = find_local_session(player_list.players, local_user_id)
             if local_entry is None:
                 report_stage(
@@ -416,6 +418,13 @@ async def run(args: argparse.Namespace) -> int:
             if remaining > 0:
                 await asyncio.sleep(min(args.poll_interval, remaining))
 
+        if not player_list_received:
+            report_stage(
+                "lifecycle_incomplete",
+                reason="msg_player_list_timeout",
+                timeout_seconds=args.timeout,
+            )
+            return 4
         if local_entry is None:
             report_stage(
                 "lifecycle_incomplete",
