@@ -14,6 +14,35 @@ from ss14_wire import BitWriter, decode_lidgren_datagram, encode_lidgren_message
 from ss14_protocol import encode_varint32
 
 
+def test_register_join_hash_sends_modern_hwid_as_base64(monkeypatch):
+    import ss14_login
+
+    credentials = AuthCredentials(
+        "auth-token",
+        "00112233-4455-6677-8899-aabbccddeeff",
+        "https://auth.example",
+    )
+    digest = bytes(range(32))
+    modern_hwid = b"\\x00" + bytes(reversed(range(32)))
+    captured = {}
+
+    def fake_http_json(method, url, *, payload=None, headers=None, timeout=15.0):
+        captured.update(method=method, url=url, payload=payload, headers=headers, timeout=timeout)
+        return 200, {}
+
+    monkeypatch.setattr(ss14_login, "_http_json", fake_http_json)
+    ss14_login._register_join_hash(credentials, digest, 7.5, modern_hwid)
+
+    assert captured["method"] == "POST"
+    assert captured["url"] == "https://auth.example/api/session/join"
+    assert captured["payload"] == {
+        "hash": base64.b64encode(digest).decode("ascii"),
+        "hwid": base64.b64encode(modern_hwid).decode("ascii"),
+    }
+    assert captured["headers"]["Authorization"] == "SS14Auth auth-token"
+    assert captured["timeout"] == 7.5
+
+
 class AuthLoginServer(asyncio.DatagramProtocol):
     def __init__(self, shared_secret: bytes, public_key: bytes, user_id: uuid.UUID):
         self.shared_secret = shared_secret
@@ -129,3 +158,31 @@ async def test_authenticated_login_reaches_msg_login_success(monkeypatch):
     finally:
         client.close()
         transport.close()
+
+
+@pytest.mark.asyncio
+async def test_authenticated_login_requires_explicit_hwid_consent():
+    shared_secret = bytes(range(32))
+    public_key = bytes(reversed(range(32)))
+    user_id = uuid.UUID("00112233-4455-6677-8899-aabbccddeeff")
+    server = AuthLoginServer(shared_secret, public_key, user_id)
+    loop = asyncio.get_running_loop()
+    transport, _ = await loop.create_datagram_endpoint(
+        lambda: server, local_addr=("127.0.0.1", 0)
+    )
+    port = transport.get_extra_info("sockname")[1]
+    client = LidgrenUDPClient(timeout=2, retry_interval=0.1)
+
+    try:
+        session = await client.connect("127.0.0.1", port)
+        credentials = AuthCredentials("auth-token", str(user_id), "https://auth.example")
+        with pytest.raises(RobustLoginError, match="Server requires HWID identifiers"):
+            await RobustLoginClient(timeout=2, encrypt=True).login(
+                session, credentials, "BotTest"
+            )
+        assert not server.encryption_response.done()
+        session.close()
+    finally:
+        client.close()
+        transport.close()
+
