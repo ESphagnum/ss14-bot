@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from ss14_client import SS14HeadlessClient
+from ss14_client import SS14ClientError, SS14HeadlessClient
 from ss14_login import AuthCredentials
 
 
@@ -88,12 +88,35 @@ async def run(args: argparse.Namespace) -> int:
     ))
 
     try:
-        await client.connect(
-            args.host,
-            args.port,
-            username=args.username,
-            server_info_url=args.server_info_url,
-        )
+        try:
+            await client.connect(
+                args.host,
+                args.port,
+                username=args.username,
+                server_info_url=args.server_info_url,
+            )
+        except SS14ClientError as exc:
+            detail = str(exc)
+            try:
+                payload = json.loads(detail)
+                if isinstance(payload, dict) and isinstance(payload.get("reason"), str):
+                    detail = payload["reason"]
+            except json.JSONDecodeError:
+                pass
+
+            if "hwid" in detail.lower():
+                print(json.dumps({
+                    "connect_error": "server_requires_hwid",
+                    "detail": detail,
+                    "action": (
+                        "For a server you administer locally, set hwid = false "
+                        "under the existing [net] section of server_config.toml "
+                        "and restart it. For a public server, use its approved "
+                        "client or ask its administrator; do not spoof a device ID."
+                    ),
+                }, ensure_ascii=False), flush=True)
+                return 3
+            raise
         print(json.dumps({
             "connected": True,
             "host": args.host,
