@@ -175,9 +175,10 @@ def test_send_unreliable_uses_lidgren_unreliable_user_frame():
         local_unique_id=1,
         remote_unique_id=2,
     )
+    payload = bytes((3, 42, 0, 0, 0))
 
     async def send():
-        result = await session.send_unreliable(b"\x03\\x2a\\x00\\x00\\x00")
+        result = await session.send_unreliable(payload)
         assert result == 0
 
     asyncio.run(send())
@@ -186,6 +187,5 @@ def test_send_unreliable_uses_lidgren_unreliable_user_frame():
     assert address == remote
     [message] = decode_lidgren_datagram(packet)
     assert message.message_type == 1  # NetDeliveryMethod.Unreliable
-    assert message.payload == b"\x03\\x2a\\x00\\x00\\x00"
+    assert message.payload == payload
     session.close()
-
