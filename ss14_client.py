@@ -102,6 +102,7 @@ class SS14HeadlessClient:
         cache_dir: str | None = None,
         netserializer_manifest: str | Path | Mapping[str, Any] | None = None,
         require_fobos_pin: bool = True,
+        allow_hwid: bool = False,
     ) -> None:
         self.credentials = credentials
         self.login_timeout = login_timeout
@@ -112,6 +113,7 @@ class SS14HeadlessClient:
         if self.netserializer_manifest is None and default_manifest.is_file():
             self.netserializer_manifest = default_manifest
         self.require_fobos_pin = require_fobos_pin
+        self.allow_hwid = allow_hwid
         self.state_decoder: NetSerializerGameStateDecoder | None = None
         self.entity_world = EntityWorld()
         self.events: dict[str, list[EventHandler]] = {}
@@ -172,6 +174,7 @@ class SS14HeadlessClient:
                 self.credentials,
                 username,
                 server_info_url=server_info_url,
+                allow_hwid=self.allow_hwid,
             )
             await self.emit(
                 "authenticated",
