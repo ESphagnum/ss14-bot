@@ -228,7 +228,7 @@ async def run(args: argparse.Namespace) -> int:
         disconnected.set()
         report_stage("disconnected", reason=str(reason))
 
-    def on_error(error, **_):
+    def on_error(error, **details):
         # Log the exception without overwriting the last completed lifecycle stage.
         print(
             json.dumps(

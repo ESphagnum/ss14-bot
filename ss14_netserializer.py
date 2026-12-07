@@ -394,15 +394,9 @@ class _Reader:
 
     def _read_primitive(self, full_name: str) -> Any:
         if full_name == "System.Boolean":
-            value_offset = self.offset
-            value = self._read(1)[0]
-            if value not in (0, 1):
-                path = " -> ".join(self.path) or "<root>"
-                raise NetSerializerError(
-                    f"Invalid Boolean value {value} at payload byte offset "
-                    f"{value_offset} (0x{value_offset:X}); serializer path: {path}"
-                )
-            return bool(value)
+            # NetSerializer 1.1.1 reads a byte and treats every non-zero value
+            # as true (Primitives.ReadPrimitive(Stream, out bool)).
+            return self._read(1)[0] != 0
         if full_name == "System.Byte":
             return self._read(1)[0]
         if full_name == "System.SByte":

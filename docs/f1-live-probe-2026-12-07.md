@@ -31,3 +31,26 @@ It is **not** evidence of successful `MsgState` decoding, entity-world applicati
 ## Diagnostic limitation
 
 The run used `raw_capture_enabled=false`. Therefore it did not retain a decrypted `MsgState` body or a packet fixture, and it cannot support a byte-for-byte regression fixture. The new decoder diagnostics report the invalid byte offset and serializer field path; receive-loop errors also include the message metadata when that message has already been identified. For a further authorized reproduction, an opt-in `--capture-dir` may be used locally; keep the resulting files private because they can contain player and game-state data.
+
+
+## Follow-up decoder finding
+
+A subsequent probe captured the first decrypted `MsgState` body locally
+(42,946 bytes; SHA-256
+`de682f45cc842ac847fa0bc0f5de655b424b404f0cf28f151001e31387c21977`).
+The diagnostic localized the earlier value `0xEA` to
+`EntityStates[26].DeployableTurretExemptAccessLevelChangedMessage.Enabled`.
+
+Inspection of the exact NetSerializer `v1.1.1` source shows that bool decoding
+is `byte != 0`; `0xEA` is therefore a valid `true`, not a malformed value.
+The Python decoder's strict `value in (0, 1)` check was incorrect and is
+replaced with the upstream non-zero semantics. A parametrized regression test
+now covers `0, 1, 2, 234, 255`.
+
+The same run exposed a separate `NameError` in the probe's `on_error`
+callback: it read `details` but the callback accepted `**_`. The callback
+now accepts `**details`, so message metadata can be printed.
+
+The raw payload's hash and size are recorded here, but the payload itself was
+not uploaded to the repository because decrypted game-state captures may
+contain player and world data.
