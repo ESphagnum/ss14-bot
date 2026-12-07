@@ -75,6 +75,18 @@ async def run(args: argparse.Namespace) -> int:
             record["saved_to"] = str(path)
         print(json.dumps({"msg_state_packet": record}, ensure_ascii=False), flush=True)
 
+    def on_message(message, **_):
+        body = message.body
+        print(json.dumps({
+            "message": {
+                "name": message.name,
+                "lidgren_type": message.message_type,
+                "string_table_id": message.message_id,
+                "body_bytes": len(body),
+                "body_sha256": hashlib.sha256(body).hexdigest(),
+            }
+        }, ensure_ascii=False), flush=True)
+
     def on_state(state, world, apply_result, **_):
         manifest_hash = (
             client.state_decoder.manifest.serializer_sha256
@@ -84,6 +96,7 @@ async def run(args: argparse.Namespace) -> int:
 
     client.on("msg_state_packet", on_packet)
     client.on("game_state", on_state)
+    client.on("message", on_message)
     client.on("disconnect", lambda reason, **_: print(
         json.dumps({"disconnect": reason}, ensure_ascii=False), flush=True
     ))
