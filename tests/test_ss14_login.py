@@ -86,7 +86,7 @@ async def test_authenticated_login_reaches_msg_login_success(monkeypatch):
     import ss14_login
     calls = []
     legacy_hwid = bytes(range(32))
-    modern_hwid = b"\\x00" + bytes(reversed(range(32)))
+    modern_hwid = b"\x00" + bytes(reversed(range(32)))
     monkeypatch.setattr(ss14_login.os, "urandom", lambda size: shared_secret)
     monkeypatch.setattr(
         ss14_login,
