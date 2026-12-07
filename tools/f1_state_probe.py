@@ -229,10 +229,19 @@ async def run(args: argparse.Namespace) -> int:
         report_stage("disconnected", reason=str(reason))
 
     def on_error(error, **_):
-        report_stage(
-            "client_error",
-            error_type=type(error).__name__,
-            detail=str(error),
+        # Log the exception without overwriting the last completed lifecycle stage.
+        print(
+            json.dumps(
+                {
+                    "client_error": {
+                        "error_type": type(error).__name__,
+                        "detail": str(error),
+                        "phase": current_stage,
+                    }
+                },
+                ensure_ascii=False,
+            ),
+            flush=True,
         )
 
     client.on("connecting", lambda **data: report_stage("transport_connecting", **data))
