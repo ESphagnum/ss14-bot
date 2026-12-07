@@ -104,4 +104,4 @@ def test_parse_msg_encryption_request_rejects_bad_token_length_with_safe_diagnos
     # 0x36 is a ZigZag-encoded length of 27. The exception must not expose
     # challenge bytes because they include a one-time verify token and key.
     with pytest.raises(ProtocolError, match=r"получено 27.*challenge_bytes=6, first_byte=0x36"):
-        parse_msg_encryption_request(bytes([0x36]) + b"abc" + bytes([0x00]))
+        parse_msg_encryption_request(bytes([0x36]) + b"abc" + bytes([0x00, 0x00]))
