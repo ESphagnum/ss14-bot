@@ -71,4 +71,4 @@ def get_robust_hwid() -> HWIDPair:
     finally:
         winreg.CloseKey(key)
 
-    return HWIDPair(legacy=legacy, modern=b"\\x00" + modern_raw)
+    return HWIDPair(legacy=legacy, modern=b"\x00" + modern_raw)
