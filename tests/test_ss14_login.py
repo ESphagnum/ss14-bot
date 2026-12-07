@@ -8,8 +8,10 @@ import pytest
 
 from ss14_crypto import NetEncryption
 from ss14_lidgren import LidgrenUDPClient
-from ss14_login import AuthCredentials, RobustLoginClient
+from ss14_login import AuthCredentials, RobustLoginClient, RobustLoginError
+from ss14_hwid import HWIDPair
 from ss14_wire import BitWriter, decode_lidgren_datagram, encode_lidgren_message
+from ss14_protocol import encode_varint32
 
 
 class AuthLoginServer(asyncio.DatagramProtocol):
@@ -83,14 +85,26 @@ async def test_authenticated_login_reaches_msg_login_success(monkeypatch):
 
     import ss14_login
     calls = []
+    legacy_hwid = bytes(range(32))
+    modern_hwid = b"\\x00" + bytes(reversed(range(32)))
     monkeypatch.setattr(ss14_login.os, "urandom", lambda size: shared_secret)
-    monkeypatch.setattr(ss14_login, "_register_join_hash", lambda credentials, digest, timeout: calls.append((credentials, digest)))
+    monkeypatch.setattr(
+        ss14_login,
+        "get_robust_hwid",
+        lambda: HWIDPair(legacy=legacy_hwid, modern=modern_hwid),
+    )
+    monkeypatch.setattr(
+        ss14_login,
+        "_register_join_hash",
+        lambda credentials, digest, timeout, modern_hwid=None:
+            calls.append((credentials, digest, modern_hwid)),
+    )
 
     try:
         session = await client.connect("127.0.0.1", port)
         credentials = AuthCredentials("auth-token", str(user_id), "https://auth.example")
         result = await RobustLoginClient(timeout=2, encrypt=True).login(
-            session, credentials, "BotTest"
+            session, credentials, "BotTest", allow_hwid=True
         )
 
         assert result.login.username == "BotTest"
@@ -100,10 +114,12 @@ async def test_authenticated_login_reaches_msg_login_success(monkeypatch):
         assert result.shared_secret == shared_secret
         assert result.server_requested_hwid is True
         assert calls and len(calls[0][1]) == 32
+        assert calls[0][2] == modern_hwid
         assert await asyncio.wait_for(server.login_start, 1)
         assert await asyncio.wait_for(server.login_start_bits, 1) == (1 + len("BotTest")) * 8 + 3
         response_body = await asyncio.wait_for(server.encryption_response, 1)
         assert response_body[:16] == user_id.bytes_le
+        assert response_body.endswith(encode_varint32(len(legacy_hwid)) + legacy_hwid)
         assert session.encryption is result.encryption
         next_seq = await session.send_reliable_ordered(b"post-login-action")
         assert next_seq == 2
