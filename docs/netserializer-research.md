@@ -157,17 +157,22 @@ so an unknown component type cannot safely be skipped.
   `362DCA851B491CEE585DCE813CAB45858A158DCFA22368B760AA28366847F00A`.
   This confirms source-level serializer parity for these two content
   revisions when built against the same engine gitlink.
-- Newer advertised F1 snapshot: the server monitor reports build
-  `0d86b9de0b280d473a5abdf85bedb4cf7d9e845f` (short SHA `0d86b9de0b28`).
-  GitHub confirms this commit uses the same RobustToolbox gitlink
-  `26575cdb37178f55f33ac40e277770e3c0e9784b`. The updated parity workflow
-  rebuilt this exact revision successfully in
-  [parity run #5](https://github.com/ESphagnum/ss14-bot/actions/runs/47693223881).
-  Its generated manifest matched the checked-in manifest: both have 3,466
-  root types and serializer hash
+- Current advertised F1 snapshot (checked 2026-12-07): the live
+  [ss14.info F1 monitor page](https://ss14.info/servers/152-mertvyi-kosmos-gorizont-hrp-tts)
+  identifies the endpoint as `ss14s://f1.deadspace14.net`, reports engine
+  version `297.0.1`, and lists build `3d26a38abfc1`. The full source commit
+  is `3d26a38abfc14a89caab00439c42f41cd84e9359`. This is the exact revision
+  already rebuilt and compared successfully in
+  [parity run #2](https://github.com/ESphagnum/ss14-bot/actions/runs/47692458831):
+  3,466 root NetSerializable types and the same serializer hash
   `362DCA851B491CEE585DCE813CAB45858A158DCFA22368B760AA28366847F00A`.
-  This confirms source-level serializer parity for the newer advertised
-  content revision as well.
+  The advertised-build workflow is now pinned to this currently listed F1
+  revision and will repeat the comparison on the current PR head.
+- The previously checked `0d86b9de0b280d473a5abdf85bedb4cf7d9e845f`
+  revision remains a valid source-level comparison from
+  [parity run #5](https://github.com/ESphagnum/ss14-bot/actions/runs/47693223881),
+  but it is no longer treated as the current F1 target: the monitor currently
+  lists it for the separate F3/Deymos endpoint, not F1.
 - Live runtime verification is still pending: compare the generated hash above
   with the `Serializer Types Hash` printed by the actual running F1 process.
   The public source-parity result does not prove which commit the live process
