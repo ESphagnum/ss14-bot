@@ -106,23 +106,32 @@ async def run(args: argparse.Namespace) -> int:
                 pass
 
             if "hwid" in detail.lower():
-                print(json.dumps({
-                    "connect_error": (
-                        "hwid_consent_required" if not args.allow_hwid
-                        else "hwid_rejected_by_server_or_auth"
-                    ),
-                    "detail": detail,
-                    "action": (
-                        "Rerun with --allow-hwid to share the same persistent "
-                        "RobustToolbox-compatible identifiers as the official "
-                        "Windows client. They are stored under the current user's "
-                        "HKCU\\SOFTWARE\\Space Wizards\\Robust registry key; "
-                        "no hardware serial numbers are read."
-                        if not args.allow_hwid else
+                provider_failed = "cannot provide the requested hwid" in detail.lower()
+                consent_missing = "server requires hwid identifiers" in detail.lower()
+                if provider_failed:
+                    error_code = "hwid_provider_error"
+                    action = (
+                        "No HWID was sent. Check that you are on Windows and that "
+                        "the current user can read/write the RobustToolbox registry key."
+                    )
+                elif consent_missing:
+                    error_code = "hwid_consent_required"
+                    action = (
+                        "Rerun with --allow-hwid to explicitly share the same "
+                        "persistent RobustToolbox-compatible identifiers as the "
+                        "official Windows client. No hardware serial numbers are read."
+                    )
+                else:
+                    error_code = "hwid_rejected_by_server_or_auth"
+                    action = (
                         "The server or Auth service rejected the supplied HWID. "
                         "Do not spoof identifiers or change server policy; check "
                         "whether this account and diagnostic client are permitted."
-                    ),
+                    )
+                print(json.dumps({
+                    "connect_error": error_code,
+                    "detail": detail,
+                    "action": action,
                 }, ensure_ascii=False), flush=True)
                 return 3
             raise
@@ -137,6 +146,9 @@ async def run(args: argparse.Namespace) -> int:
                 if client.state_decoder is not None else None
             ),
             "raw_capture_enabled": capture_dir is not None,
+            "hwid_shared": bool(
+                client.login_result and client.login_result.server_requested_hwid
+            ),
         }, ensure_ascii=False), flush=True)
 
         for _ in range(args.states):
