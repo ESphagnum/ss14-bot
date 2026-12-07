@@ -23,7 +23,7 @@ def test_register_join_hash_sends_modern_hwid_as_base64(monkeypatch):
         "https://auth.example",
     )
     digest = bytes(range(32))
-    modern_hwid = b"\\x00" + bytes(reversed(range(32)))
+    modern_hwid = b"\x00" + bytes(reversed(range(32)))
     captured = {}
 
     def fake_http_json(method, url, *, payload=None, headers=None, timeout=15.0):
