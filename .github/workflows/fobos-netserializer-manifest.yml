@@ -9,6 +9,7 @@ on:
       - "ss14_msg_state.py"
       - "ss14_netserializer.py"
       - "ss14_client.py"
+      - "tools/f1_state_probe.py"
       - "pyproject.toml"
       - "tests/**"
   workflow_dispatch:
@@ -57,6 +58,9 @@ jobs:
 
       - name: Run Python tests
         run: python -m pytest -q
+
+      - name: Compile live F1 diagnostic probe
+        run: python -m py_compile tools/f1_state_probe.py
 
       - name: Build exact Fobos server assemblies
         run: dotnet build fobos/Content.Server/Content.Server.csproj --configuration Release --verbosity minimal
