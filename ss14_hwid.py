@@ -36,7 +36,7 @@ def get_robust_hwid() -> HWIDPair:
             "only on Windows"
         ) from exc
 
-    key_path = r"SOFTWARE\\Space Wizards\\Robust"
+    key_path = r"SOFTWARE\Space Wizards\Robust"
     try:
         key = winreg.CreateKeyEx(
             winreg.HKEY_CURRENT_USER,
