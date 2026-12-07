@@ -113,12 +113,23 @@ def parse_msg_encryption_request(data: bytes) -> tuple[bytes, bytes, bool]:
     try:
         return parse_at(0)
     except ProtocolError as direct_error:
+        prefixed_error: ProtocolError | None = None
         if data[0] == 0x00:
             try:
                 return parse_at(1)
-            except ProtocolError:
-                pass
-        raise direct_error
+            except ProtocolError as exc:
+                prefixed_error = exc
+
+        # Do not print the challenge bytes: they contain a one-time verify
+        # token and the server's public key. The first byte and total length
+        # are enough to tell whether this looks like the expected envelope.
+        context = f" (challenge_bytes={len(data)}, first_byte=0x{data[0]:02x})"
+        if prefixed_error is not None:
+            raise ProtocolError(
+                f"{direct_error}; with zero-byte status preamble: "
+                f"{prefixed_error}{context}"
+            ) from direct_error
+        raise ProtocolError(f"{direct_error}{context}") from direct_error
 
 def encode_varint32(value: int) -> bytes:
     """Encode Lidgren WriteVariableInt32 (signed Base128 with zig-zag)."""
