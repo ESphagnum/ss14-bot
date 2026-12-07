@@ -238,7 +238,9 @@ class SS14HeadlessClient:
             return await self.session.send_reliable_ordered(payload)
         if delivery == "unordered":
             return await self.session.send_reliable_unordered(payload)
-        raise ValueError("delivery must be 'ordered' or 'unordered'")
+        if delivery == "unreliable":
+            return await self.session.send_unreliable(payload)
+        raise ValueError("delivery must be 'ordered', 'unordered', or 'unreliable'")
 
     async def request_player_list(self) -> None:
         """Request the server's player list (MsgPlayerListReq, Core group)."""
@@ -295,6 +297,14 @@ class SS14HeadlessClient:
                     await self.emit("msg_state_packet", body=message.body)
                     state = self.state_decoder.decode_msg_state(message.body)
                     applied = self.entity_world.apply(state)
+                    # RobustToolbox ACKs an entity state only after it has
+                    # been accepted/applied. MsgStateAck is an Entity-group
+                    # message and therefore uses Lidgren Unreliable delivery.
+                    await self.send_net_message(
+                        "MsgStateAck",
+                        struct.pack("<I", state.to_sequence),
+                        delivery="unreliable",
+                    )
                     result = state
                     await self._receive_queue.put(result)
                     await self.emit(
