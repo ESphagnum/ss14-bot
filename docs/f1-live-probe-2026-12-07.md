@@ -51,6 +51,6 @@ The same run exposed a separate `NameError` in the probe's `on_error`
 callback: it read `details` but the callback accepted `**_`. The callback
 now accepts `**details`, so message metadata can be printed.
 
-The raw payload's hash and size are recorded here, but the payload itself was
-not uploaded to the repository because decrypted game-state captures may
-contain player and world data.
+Only the payload hash and size were logged; no raw payload file was retained
+or uploaded. Future captures should remain local and private because decrypted
+game-state data may contain player and world information.
