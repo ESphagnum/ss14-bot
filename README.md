@@ -95,7 +95,7 @@ async def main():
 asyncio.run(main())
 ```
 
-`server_info_url` нужен только в случае, если `MsgEncryptionRequest` не содержит server public key. После bootstrap запускается фоновый receive pump: события `message` и `player_list` приходят без ручного опроса. `SS14HeadlessClient.receive()` при этом возвращает следующую запись из той же очереди, `get_player_list()` отправляет запрос и дожидается ответа. `receive()` возвращает `PlayerList` для `MsgPlayerList` и низкоуровневый `NetMessage` для остальных пакетов.
+Если сервер требует HWID, для явного согласия передай `allow_hwid=True` в `SS14HeadlessClient`; по умолчанию клиент не читает и не отправляет постоянные идентификаторы. Windows-провайдер повторяет registry storage официального RobustToolbox и не читает серийные номера оборудования. `server_info_url` нужен только в случае, если `MsgEncryptionRequest` не содержит server public key. После bootstrap запускается фоновый receive pump: события `message` и `player_list` приходят без ручного опроса. `SS14HeadlessClient.receive()` при этом возвращает следующую запись из той же очереди, `get_player_list()` отправляет запрос и дожидается ответа. `receive()` возвращает `PlayerList` для `MsgPlayerList` и низкоуровневый `NetMessage` для остальных пакетов.
 
 `send_net_message(name, body, delivery=...)` отправляет сообщения, ID которых присутствует в серверной string table. Пока поддерживаются отправка через ReliableOrdered и ReliableUnordered. `send_console_command()` использует `MsgConCmd`; выполнение команды зависит от server-side permissions и политики конкретного сервера.
 
