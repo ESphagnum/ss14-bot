@@ -96,8 +96,9 @@ async def test_authenticated_login_reaches_msg_login_success(monkeypatch):
     monkeypatch.setattr(
         ss14_login,
         "_register_join_hash",
-        lambda credentials, digest, timeout, modern_hwid=None:
-            calls.append((credentials, digest, modern_hwid)),
+        lambda credentials, digest, timeout, modern_hwid=None: calls.append(
+            (credentials, digest, modern_hwid)
+        ),
     )
 
     try:
